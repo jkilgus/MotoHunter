@@ -1,4 +1,4 @@
-// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.4.8.js | Version 4.4.8 | Built 2026-12-05 17:36 EST (America/New_York) | Author: James Bjarne Kilgus
+// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.4.9.js | Version 4.4.9 | Built 2026-12-06 10:10 EST (America/New_York) | Author: James Bjarne Kilgus
 /* ============================================================================
    3D DIRTBIKE HILLS
 
@@ -81,7 +81,7 @@ const MANUAL_SHIFT_COOLDOWN = 45;  // physics steps
 // --- Physics
 const BOT = { on: false, controls: null, god: false, auto: null, log: [] };
 function botEvent(type, msg) { if (!BOT.on) return; BOT.log.push({ t: Math.round(simTime * 100) / 100, type, msg }); if (BOT.log.length > 3000) BOT.log.shift(); }   // the bot's event log (does nothing in normal play)   // the test interface, see the BOT INTERFACE section near the end
-const GAME_VERSION = '4.4.8';        // shown on the title screen (see the version rule at the top of this file)
+const GAME_VERSION = '4.4.9';        // shown on the title screen (see the version rule at the top of this file)
 const GRAVITY = 0.34;
 const BIKE_MASS = 2.5;             // heavier = engine/brake/drag forces change speed more slowly (more momentum feel)
 const DRIVE_FORCE = 0.22;          // wheel push per step in top gear at peak torque (shorter gears multiply it)

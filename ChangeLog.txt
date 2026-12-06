@@ -2,6 +2,13 @@ MOTO HUNTER - CHANGE LOG
 Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
+v4.4.9
+- Phones and tablets: touch controls. A steering stick appears under your left thumb (left / right steers, up / down leans in the air or tilts the glider). On the right, a throttle lever (above the line is gas and it stays where you leave it; below is the brake, which springs back), plus FIRE and GLIDER buttons. Along the top: pause, camera, first person, reset and fullscreen. Drag an empty part of the screen to orbit the camera.
+- Graphics > Quality: Auto, Full or Phone. Phone (picked automatically on touch screens) keeps the full view distance and the 144 Hz physics, and draws the ground with about a quarter of the triangles, smaller and simpler shadows, no hill shadows and no antialiasing. Graphics > Sharpness sets how many pixels are drawn.
+- iPhone sound: starts on the first tap, music volume and fades work, and it plays with the ringer switch on silent.
+- Android goes fullscreen and sideways on the first tap; on iPhone, Share > Add to Home Screen opens the game full screen (new manifest.json and icons). Held upright, a phone asks to be turned sideways.
+- Phone-sized title screen, pause menu, option pages and mission Bike Setup.
+
 v4.4.8
 - Test interface (?bot=1 only, nothing changes in normal play): bot.auto(mode, opts) autopilot with goto, path, ramp (climbs the Giant Tree), approach (nearest rider, the boss or any clan rider, optionally firing) and hold, plus an upright option that keeps the nose level in the air.
 - bot.events() returns a timestamped event log: mission events and narrator lines, player crashes and hits, bails, stuck riders, wrecked enemies, glider open and fold, autopilot finishing.
