@@ -2,6 +2,10 @@ MOTO HUNTER - CHANGE LOG
 Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
+v4.5.0
+- Phones: the throttle lever now sits right against the right edge of the screen and always stays below the tachometer. The drawn track is a little narrower, but the area your thumb can grab is the same size.
+- Phones: a FULLSCREEN button on the title screen. On Android it goes fullscreen; on an iPhone (which has no fullscreen for web pages) it explains Share > Add to Home Screen, and it hides once the game is opened from the home screen.
+
 v4.4.9
 - Phones and tablets: touch controls. A steering stick appears under your left thumb (left / right steers, up / down leans in the air or tilts the glider). On the right, a throttle lever (above the line is gas and it stays where you leave it; below is the brake, which springs back), plus FIRE and GLIDER buttons. Along the top: pause, camera, first person, reset and fullscreen. Drag an empty part of the screen to orbit the camera.
 - Graphics > Quality: Auto, Full or Phone. Phone (picked automatically on touch screens) keeps the full view distance and the 144 Hz physics, and draws the ground with about a quarter of the triangles, smaller and simpler shadows, no hill shadows and no antialiasing. Graphics > Sharpness sets how many pixels are drawn.
