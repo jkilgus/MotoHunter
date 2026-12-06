@@ -40,13 +40,7 @@ On a controller, the left stick steers, the right stick moves the camera, and St
 
 ## Running it yourself
 
-The game is plain HTML and JavaScript with no build step. It uses [three.js](https://threejs.org/) r128, loaded from a CDN. Browsers block the music and sound when you open the file directly, so serve the folder with a local web server, for example:
-
-```
-python3 -m http.server
-```
-
-Then open http://localhost:8000.
+The game is plain HTML and JavaScript with no build step. It uses [three.js](https://threejs.org/) r128, loaded from a CDN, so you need an internet connection. To run a local copy, download the repository and open `index.html` in your browser. Keep the `.js` file and the `music` and `sound` folders next to it.
 
 ## Files
 
