@@ -1,0 +1,43 @@
+MOTO HUNTER - CHANGE LOG
+Author: James Bjarne Kilgus
+Newest version first. Each entry is the summary delivered with that version.
+
+v4.4.8
+- Test interface (?bot=1 only, nothing changes in normal play): bot.auto(mode, opts) autopilot with goto, path, ramp (climbs the Giant Tree), approach (nearest rider, the boss or any clan rider, optionally firing) and hold, plus an upright option that keeps the nose level in the air.
+- bot.events() returns a timestamped event log: mission events and narrator lines, player crashes and hits, bails, stuck riders, wrecked enemies, glider open and fold, autopilot finishing.
+- bot.shot({labels:true}) draws names, distances and heights onto the picture (riders, warehouses, tree exits, autopilot target, your own speed).
+
+v4.4.7
+- Test interface: opening the page with ?bot=1 adds a window.bot object (state, act, step, shot, setup) so a script can drive and photograph the game. Nothing changes in normal play.
+- Giant tree: the drawn ramp surface now matches the banked physics surface (the rider no longer sinks into it).
+
+v4.4.5 - v4.4.6
+- The "Moto Hunter" title voice and rev now play only while the title screen is showing, and stop if you move on to another screen.
+- Giant tree: the track is banked 15 degrees toward the tree, easing out flat at the foot and at each exit landing.
+
+v4.4.4
+- Hill shadows: mountains now shade the ground behind them (the sun is marched across a height grid around you in the ground shader).
+- Metal reflections: the metal parts of the bikes reflect a small live sky cube map (a chrome material is ready for later).
+- The glider chase camera defaults to Far; it only changes if you cycle the distance during a flight.
+
+v4.4.1
+- Giant tree: removed the ramp barrier so you can ride off the side and glide; flipped the spiral to climb counter-clockwise; the inner edge is attached to the trunk; exit roads join the ramp cleanly with no walls at the junction.
+- First-person horizon shimmer: raised the first-person near plane from 0.04 to 0.25 for better depth precision at distance.
+
+v4.4.0
+- New: the Giant Tree on Big Hills, 4x the biggest tree, 1,750 units behind the spawn. A spiral ramp climbs the trunk through hollow branch clusters, with three exit roads and launch lips to glide from.
+
+v4.3.9
+- Shadows: the wide shadow map is now redrawn in its own pass, so a rider's close shadow no longer skips a frame (the roughly 6 second flicker).
+
+v4.3.8
+- Trees are back and standing on the lowest ground; mission triggers stay off after a mission is won.
+
+v4.3.4 - v4.3.7
+- Default gear ratio per bike (80cc 1.00x, 125 0.71x); look-behind straightens an orbited camera; Enter starts the mission from the workshop; a fix for trees that went missing in 4.3.4 to 4.3.6.
+
+v4.2.5 - v4.3.3
+- Removed two trees that caused collisions at the warehouses; retired the wheelie physics (bail kept); left-stick air tilt (reduced 75%) and the rider weight-shift animation (visual only).
+- Just Ride defaults: the 125cc with three 9mm full-auto guns.
+- Commander crash sequence when killed while gliding (fire, explosions, shockwaves), then the mission end screen.
+- Deleting a profile now also removes its unlocked guns; AI riders hold fire when a teammate is in their line.
