@@ -6,7 +6,7 @@ A 3D dirt bike game that runs in your web browser. Ride through big open hills o
 
 **[Play Moto Hunter](https://jkilgus.github.io/MotoHunter/)**
 
-There's nothing to install. It works best in a desktop browser with a keyboard, and a game controller also works.
+There's nothing to install. It works best in a desktop browser with an Xbox Controller, and a keyboard also works.
 
 ## Inspirations
 
