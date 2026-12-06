@@ -6,7 +6,7 @@ A 3D dirt bike game that runs in your web browser. Ride through big open hills o
 
 **[Play Moto Hunter](https://jkilgus.github.io/MotoHunter/)**
 
-There's nothing to install. It works best in a desktop browser with an Xbox Controller, and a keyboard also works.
+There's nothing to install. It works best in a desktop browser with an Xbox Controller. A keyboard also works, and so do phones and tablets, with touch controls.
 
 ## Inspirations
 
@@ -71,6 +71,12 @@ These are the default keys. You can change them from **Controls** on the title s
 
 On a controller, the left stick steers, the right stick moves the camera, and Start pauses the game.
 
+### On a phone
+
+Hold the phone sideways. Your left thumb steers: put it down anywhere on the left side and a stick appears (push up or down to lean in the air or tilt the glider). Your right thumb works the throttle lever on the right edge. Above the line is gas, and it stays where you leave it, so your thumb is free for **FIRE** and **GLIDER**. Below the line is the brake, which springs back when you let go. The buttons along the top pause, change the camera, switch to first person, reset the bike and go fullscreen. Drag an empty part of the screen to look around.
+
+On iPhone, tap **Share > Add to Home Screen** to play full screen. Phones use a lighter **Phone** graphics setting automatically. You can change it, and the **Sharpness**, under **Graphics** in the pause menu.
+
 ## Running it yourself
 
 The game is plain HTML and JavaScript with no build step. It uses [three.js](https://threejs.org/) r128, loaded from a CDN, so you need an internet connection. To run a local copy, download the repository and open `index.html` in your browser. Keep the `.js` file and the `music` and `sound` folders next to it.
@@ -78,8 +84,9 @@ The game is plain HTML and JavaScript with no build step. It uses [three.js](htt
 ## Files
 
 - `index.html` is the page, with the menus and the on-screen display.
-- `Dirtbike3D_v4.4.8.js` is the game itself: terrain, physics, riders, AI, weapons and missions.
+- `Dirtbike3D_v4.4.9.js` is the game itself: terrain, physics, riders, AI, weapons and missions.
 - `music/` and `sound/` hold the soundtrack and the title voice.
+- `manifest.json` and `icons/` let phones add the game to the home screen.
 - `ChangeLog.txt` lists what changed in each version.
 
 ## License

@@ -1,4 +1,4 @@
-// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.4.8.js | Version 4.4.8 | Built 2026-12-05 17:36 EST (America/New_York) | Author: James Bjarne Kilgus
+// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.4.9.js | Version 4.4.9 | Built 2026-12-06 10:10 EST (America/New_York) | Author: James Bjarne Kilgus
 /* ============================================================================
    3D DIRTBIKE HILLS
 
@@ -81,7 +81,7 @@ const MANUAL_SHIFT_COOLDOWN = 45;  // physics steps
 // --- Physics
 const BOT = { on: false, controls: null, god: false, auto: null, log: [] };
 function botEvent(type, msg) { if (!BOT.on) return; BOT.log.push({ t: Math.round(simTime * 100) / 100, type, msg }); if (BOT.log.length > 3000) BOT.log.shift(); }   // the bot's event log (does nothing in normal play)   // the test interface, see the BOT INTERFACE section near the end
-const GAME_VERSION = '4.4.8';        // shown on the title screen (see the version rule at the top of this file)
+const GAME_VERSION = '4.4.9';        // shown on the title screen (see the version rule at the top of this file)
 const GRAVITY = 0.34;
 const BIKE_MASS = 2.5;             // heavier = engine/brake/drag forces change speed more slowly (more momentum feel)
 const DRIVE_FORCE = 0.22;          // wheel push per step in top gear at peak torque (shorter gears multiply it)
@@ -151,6 +151,18 @@ const TERRAIN_LOD = {
   hiddenDrop: 2500,   // coarse grids sink this far under finer ones (must beat the biggest height gap)
   trailFadeCell: 10,  // dirt-trail color fades once cells are wider than the ~10 unit trail
 };
+
+// --- Phones and tablets
+// TOUCH_DEVICE: the main way in is a finger (a phone or tablet). It turns the touch controls on from the start (see section 10b).
+// GFX_PHONE: the lighter "Phone" graphics preset (Graphics page > Quality; Auto picks it on touch devices). It keeps the full view
+// distance, the fog and the 144 Hz physics, and saves the GPU work where a phone notices it most:
+//   * the ground: 10 grids of 64 x 64 cells instead of 9 of 128 x 128 (the same 4-unit cells under the wheels and the same reach,
+//     about a quarter of the triangles; the rings of detail just sit closer together)
+//   * shadows: 1024 maps with plain filtering instead of 2048 soft ones, no hill shadows, no antialiasing
+const TOUCH_DEVICE = (navigator.maxTouchPoints || 0) > 0 && !!window.matchMedia && matchMedia('(pointer: coarse)').matches;
+const GFX_QUALITY = (() => { const q = loadSetting('quality', 'auto'); return q === 'full' || q === 'phone' ? q : 'auto'; })();
+const GFX_PHONE = GFX_QUALITY === 'phone' || (GFX_QUALITY === 'auto' && TOUCH_DEVICE);
+if (GFX_PHONE) { TERRAIN_LOD.segments = 64; TERRAIN_LOD.levels = 10; }
 
 const TERRAIN_COLORS = {
   grassLow: new THREE.Color(0x386641),
@@ -428,10 +440,15 @@ scene.fog = new THREE.FogExp2(0x8ecae6, 0.00014);   // colour is set by the sky 
 
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 2.0, 90000);
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({ antialias: !GFX_PHONE });       // (the Phone preset skips antialiasing: on a small, sharp screen it costs a lot and shows little)
+// Sharpness (Graphics page): how many real screen pixels each CSS pixel is drawn with. 1 = as before; a phone's screen packs 2 to 3, so
+// the Phone preset starts a little above 1 and leaves the rest to the slider (more = crisper, but every step costs frame rate).
+const RENDER_SCALE_MAX = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+let renderScale = Math.min(RENDER_SCALE_MAX, parseFloat(loadSetting('renderScale', GFX_PHONE ? '1.25' : '1')) || 1);
+renderer.setPixelRatio(renderScale);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = GFX_PHONE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 document.body.appendChild(renderer.domElement);
 renderer.domElement.classList.add('game-canvas');
 
@@ -448,8 +465,8 @@ scene.add(hemiLight);
 const dirLight = new THREE.DirectionalLight(0xfff4e0, 0.95);
 dirLight.position.set(60, 120, 40);
 dirLight.castShadow = true;
-dirLight.shadow.mapSize.width = 2048;
-dirLight.shadow.mapSize.height = 2048;
+dirLight.shadow.mapSize.width = GFX_PHONE ? 1024 : 2048;
+dirLight.shadow.mapSize.height = GFX_PHONE ? 1024 : 2048;
 dirLight.shadow.camera.near = 1;
 dirLight.shadow.camera.far = 4200;                  // deep enough that even the giant trees' crowns, hundreds of units up, are inside the close shadow map
 dirLight.shadow.normalBias = 0.04;
@@ -464,7 +481,7 @@ scene.add(dirLight);
 // shadow is read from the close map inside its box and from the far map outside it, blended over the edge.
 const farLight = new THREE.DirectionalLight(0xffffff, 0);
 farLight.castShadow = true;
-farLight.shadow.mapSize.set(2048, 2048);
+farLight.shadow.mapSize.set(GFX_PHONE ? 1024 : 2048, GFX_PHONE ? 1024 : 2048);
 farLight.shadow.autoUpdate = false;                  // redrawn only when the player has moved a fair way (see updateShadowLight)
 scene.add(farLight); scene.add(farLight.target);
 const shadowFar = { dist: 900, cx: 0, cy: 0, cz: 0, valid: false, last: 0 };
@@ -767,7 +784,7 @@ function hillBuildRows(count) {
   HILL.cx = b.ox + N * c / 2; HILL.cz = b.oz + N * c / 2; HILL.ready = true; HILL.build = null;
 }
 function updateHillShadow() {
-  if (!renderer.capabilities.isWebGL2) { hillUniforms.uHillAmt.value = 0; return; }
+  if (!renderer.capabilities.isWebGL2 || GFX_PHONE) { hillUniforms.uHillAmt.value = 0; return; }      // (the Phone preset skips the hill shadows)
   hillUniforms.uSunL.value.copy(sky.lightDir);
   hillUniforms.uHillAmt.value = sky.lightDir.y > 0.02 ? HILL.amt : 0;
   const cam = camera.position, far = Math.hypot(cam.x - HILL.cx, cam.z - HILL.cz);
@@ -3461,6 +3478,37 @@ function fileMusicVolume() {
   const duck = game.paused && !game.soft && !game.quit ? 0.5 : 1;                // half volume behind the pause menu
   return Math.min(1, volGain(volume.master) * Math.min(1, volGain(volume.music) * 2.4) * duck);
 }
+// ---- iPhone and iPad sound: Safari only plays an <audio> element that was first started from a tap, and it ignores el.volume
+// (always full). So on the first tap a few elements are started silently ("unlocked") and then reused for every track and the title
+// voice; and where the volume can't be set, each one plays through a Web Audio gain instead. Elsewhere this changes nothing.
+const SILENT_WAV = 'data:audio/wav;base64,UklGRmQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YUAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA';
+const mediaPool = { free: [], unlocked: false };
+const MEDIA_VOLUME_FIXED = (() => { try { const a = document.createElement('audio'); a.volume = 0.5; return a.volume !== 0.5; } catch (e) { return false; } })();
+function unlockMedia() {                                  // must run inside a tap
+  if (mediaPool.unlocked) return;
+  mediaPool.unlocked = true;
+  for (let k = 0; k < 4; k++) {
+    const el = new Audio(SILENT_WAV);
+    const p = el.play(); if (p && p.then) p.then(() => el.pause(), () => {});
+    mediaPool.free.push(el);
+  }
+}
+function newMediaEl(src) {
+  const el = mediaPool.free.pop() || new Audio();
+  el.onerror = el.onended = el.ontimeupdate = null; el.loop = false; delete el.dataset.dead;
+  el.src = src;
+  if (MEDIA_VOLUME_FIXED && audio.ctx && location.protocol !== 'file:' && !el.gainNode) {      // (a page opened from disk can't feed Web Audio: it would go silent)
+    try { const node = audio.ctx.createMediaElementSource(el); el.gainNode = audio.ctx.createGain(); node.connect(el.gainNode); el.gainNode.connect(audio.ctx.destination); } catch (e) {}
+  }
+  return el;
+}
+function setMediaVol(el, v) { if (el.gainNode) el.gainNode.gain.value = v; else el.volume = v; }
+function freeMediaEl(el) {
+  el.onerror = el.onended = el.ontimeupdate = null; el.dataset.dead = '1';
+  try { el.pause(); } catch (e) {}
+  el.removeAttribute('src'); el.load();
+  if (mediaPool.unlocked && mediaPool.free.length < 6 && !mediaPool.free.includes(el)) mediaPool.free.push(el);
+}
 function playTrack(i, loop) {
   const t = MUSIC_TRACKS[i];
   if (t.synth) {                                                                    // the built-in tune: start it from the top
@@ -3469,14 +3517,14 @@ function playTrack(i, loop) {
     if (audio.music) audio.music.restart();
     return;
   }
-  const el = new Audio(t.file);
+  const el = newMediaEl(t.file);
   el.preload = 'auto'; el.loop = loop;
-  el.addEventListener('error', () => { if (el.dataset.dead) return; fileMusic.failed = true; audio.musicMenu = null; });      // (a track we threw away ourselves is not a failure)
-  el.addEventListener('ended', () => { if (el === (fileMusic.cur && fileMusic.cur.el) && !loop) { if (fileMusic.override !== null) fileMusic.override = (fileMusic.override + 1) % MUSIC_TRACKS.length; else fileMusic.ride++; fileMusic.idx = -1; } });
+  el.onerror = () => { if (el.dataset.dead) return; fileMusic.failed = true; audio.musicMenu = null; };      // (a track we threw away ourselves is not a failure)
+  el.onended = () => { if (el === (fileMusic.cur && fileMusic.cur.el) && !loop) { if (fileMusic.override !== null) fileMusic.override = (fileMusic.override + 1) % MUSIC_TRACKS.length; else fileMusic.ride++; fileMusic.idx = -1; } };
   const rec = { el, i, fade: 0, loop };
   if (fileMusic.cur) fileMusic.old.push(fileMusic.cur);
   fileMusic.cur = rec; fileMusic.idx = i;
-  const p = el.play(); if (p && p.catch) p.catch(() => { el.dataset.dead = '1'; fileMusic.cur = null; fileMusic.idx = -1; });      // not allowed yet (no key press so far): try again next frame
+  const p = el.play(); if (p && p.catch) p.catch(() => { if (fileMusic.cur === rec) { fileMusic.cur = null; fileMusic.idx = -1; } freeMediaEl(el); });      // not allowed yet (no key press so far): try again next frame
 }
 function updateFileMusic(dt) {
   if (fileMusic.failed || !audio.ctx) { setNowPlaying(null); return; }
@@ -3493,11 +3541,11 @@ function updateFileMusic(dt) {
     const wantBus = cs && cs.synth && !fileMusic.paused && !fileMusic.hush ? 1 : 0;
     if (fileMusic.busWas !== wantBus) { fileMusic.busWas = wantBus; audio.music.bus.gain.setTargetAtTime(wantBus, audio.ctx.currentTime, 0.6); audio.menuMusic.bus.gain.setTargetAtTime(0, audio.ctx.currentTime, 0.1); }
   }
-  if (fileMusic.cur && !fileMusic.cur.synth) { fileMusic.cur.fade = Math.min(1, fileMusic.cur.fade + step); fileMusic.cur.el.volume = clamp(vol * fileMusic.cur.fade * fileMusic.hushLevel, 0, 1); }
+  if (fileMusic.cur && !fileMusic.cur.synth) { fileMusic.cur.fade = Math.min(1, fileMusic.cur.fade + step); setMediaVol(fileMusic.cur.el, clamp(vol * fileMusic.cur.fade * fileMusic.hushLevel, 0, 1)); }
   for (let k = fileMusic.old.length - 1; k >= 0; k--) {
     const o = fileMusic.old[k]; if (o.synth) { fileMusic.old.splice(k, 1); continue; }
-    o.fade -= step; o.el.volume = clamp(vol * Math.max(0, o.fade) * fileMusic.hushLevel, 0, 1);
-    if (o.fade <= 0) { o.el.dataset.dead = '1'; o.el.pause(); o.el.removeAttribute('src'); o.el.load(); fileMusic.old.splice(k, 1); }
+    o.fade -= step; setMediaVol(o.el, clamp(vol * Math.max(0, o.fade) * fileMusic.hushLevel, 0, 1));
+    if (o.fade <= 0) { freeMediaEl(o.el); fileMusic.old.splice(k, 1); }
   }
   setNowPlaying(fileMusic.cur ? MUSIC_TRACKS[fileMusic.cur.i] : null);
 }
@@ -4191,6 +4239,19 @@ let fovMode = 'free';
     const apply = () => { setShadowDistance(parseFloat(el.value)); out.textContent = Math.round(el.value) + ' units'; };
     el.addEventListener('input', () => { apply(); saveSetting('shadowDist', el.value); el.blur(); }); apply(); } }
 bindCameraSlider('fov-fp', 'fovFP', v => Math.round(v) + '&deg;', v => { camSettings.fovFP = v; applyFov(); });
+// Performance: Quality rebuilds the ground and the shadow maps, so it reloads the page; Sharpness applies at once (see renderScale)
+{ const sel = document.getElementById('gfx-quality');
+  if (sel) { sel.value = GFX_QUALITY; sel.addEventListener('change', () => { saveSetting('quality', sel.value); sel.blur(); location.reload(); }); } }
+{ const el = document.getElementById('render-scale'), out = document.getElementById('render-scale-val');
+  if (el) {
+    el.max = RENDER_SCALE_MAX; el.value = renderScale;
+    const show = () => { out.textContent = renderScale.toFixed(2) + 'x'; };
+    el.addEventListener('input', () => {
+      renderScale = parseFloat(el.value); renderer.setPixelRatio(renderScale); renderer.setSize(window.innerWidth, window.innerHeight);
+      saveSetting('renderScale', String(renderScale)); show(); el.blur();
+    });
+    show();
+  } }
 
 const weatherSelect = document.getElementById('weather-mode');
 weatherSelect.addEventListener('change', e => { sky.weather = e.target.value; weatherSelect.blur(); saveSetting('weather', sky.weather); });
@@ -4205,7 +4266,7 @@ detailToggle.addEventListener('change', e => { setGroundDetail(e.target.checked)
   const tex = loadSetting('texture1', '0') === '1';           // "Texture 1" is off unless you turned it on
   detailToggle.checked = tex;
   setGroundDetail(tex);
-  const grit = loadSetting('grit', '1') === '1';
+  const grit = loadSetting('grit', GFX_PHONE ? '0' : '1') === '1';      // (off by default with the Phone preset)
   gritToggle.checked = grit;
   setGroundGrit(grit);
   sky.cycle = loadSetting('cycle', '1') === '1';
@@ -5384,16 +5445,181 @@ window.addEventListener('keydown', e => { if (e.isTrusted) setInputPad(false); i
 window.addEventListener('pointerdown', () => initAudio(), true);
 window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 
+
+/* ============================================================================
+   10b. TOUCH CONTROLS (phones and tablets)
+   They feed the same controls object as a pad (see getKeyboardControls), so the physics can't tell them apart.
+     * Left thumb: a steering stick that appears where you put your thumb. Left / right steers; up / down leans your body in
+       the air, or tilts the hang glider (forward = dive, back = flare), the same as a pad's left stick.
+     * Right thumb: a throttle lever. Above the line is gas (the higher, the more), below it is the brake. Gas stays where you
+       leave it (like a real hand throttle) so your thumb is free for FIRE and GLIDER; the brake springs back to the line.
+     * Top: pause, camera distance, first person, reset and fullscreen. Dragging an empty part of the screen orbits the camera.
+   They show from the start on a touch device, or the first time the screen is touched, and hide again when a key or pad is used.
+   ========================================================================== */
+const touchCtl = {
+  on: false, gas: 0, brake: 0, sx: 0, sy: 0, fire: false, steering: false,
+  lever: 0.25,                                       // the lever's position, 0 (bottom) .. 1 (top)
+  hold: loadSetting('touchHold', '1') === '1',       // gas stays put when you let go (Settings > Touch controls)
+};
+const TOUCH_NEUTRAL = 0.25;                          // the lever's rest line: above it gas, below it brake
+const STICK_RADIUS = 56;                             // CSS pixels from the middle to the edge of the steering stick
+const touchEl = document.getElementById('touch');
+const tStickZone = document.getElementById('t-steer-zone'), tStickBase = document.getElementById('t-stick-base'), tStickKnob = document.getElementById('t-stick-knob');
+const tLever = document.getElementById('t-throttle'), tLeverKnob = document.getElementById('t-thr-knob'), tLeverFill = document.getElementById('t-thr-fill');
+const tFire = document.getElementById('t-fire'), tGlider = document.getElementById('t-glider');
+
+function setTouchOn(on) {
+  if (touchCtl.on === on) return;
+  touchCtl.on = on;
+  document.body.classList.toggle('touch-on', on);
+  if (!on) releaseTouches();
+}
+function releaseTouches() {
+  touchCtl.sx = touchCtl.sy = 0; touchCtl.fire = false; touchCtl.steering = false; touchCtl.brake = 0;
+  stick.id = null; tStickBase.classList.remove('live'); tStickKnob.style.transform = '';
+  tFire.classList.remove('down');
+  if (touchCtl.lever < TOUCH_NEUTRAL || !touchCtl.hold) setLever(TOUCH_NEUTRAL);
+}
+
+{ const cb = document.getElementById('touch-hold');
+  if (cb) { cb.checked = touchCtl.hold; cb.addEventListener('change', () => { touchCtl.hold = cb.checked; saveSetting('touchHold', cb.checked ? '1' : '0'); cb.blur(); }); } }
+
+// ---- Steering stick
+const stick = { id: null, x: 0, y: 0 };
+const axis = (v, dead) => { const a = Math.abs(v); return a <= dead ? 0 : Math.sign(v) * Math.min(1, (a - dead) / (1 - dead)); };
+tStickZone.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if (stick.id !== null) return;
+  stick.id = e.pointerId;
+  const r = tStickZone.getBoundingClientRect();
+  stick.x = e.clientX; stick.y = e.clientY;
+  tStickBase.style.left = (e.clientX - r.left) + 'px'; tStickBase.style.top = (e.clientY - r.top) + 'px';
+  tStickBase.classList.add('live');
+  touchCtl.steering = true;
+  try { tStickZone.setPointerCapture(e.pointerId); } catch (err) {}
+});
+tStickZone.addEventListener('pointermove', e => {
+  if (e.pointerId !== stick.id) return;
+  let dx = e.clientX - stick.x, dy = e.clientY - stick.y;
+  const m = Math.hypot(dx, dy);
+  if (m > STICK_RADIUS) { dx *= STICK_RADIUS / m; dy *= STICK_RADIUS / m; }
+  tStickKnob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+  touchCtl.sx = axis(dx / STICK_RADIUS, 0.06);      // steering: a small dead zone, then straight through to full lock
+  touchCtl.sy = axis(dy / STICK_RADIUS, 0.3);       // lean / glider tilt: only a deliberate push up or down, so steering never leans by accident
+});
+const endStick = e => {
+  if (e.pointerId !== stick.id) return;
+  stick.id = null; touchCtl.sx = touchCtl.sy = 0; touchCtl.steering = false;
+  tStickBase.classList.remove('live'); tStickBase.style.left = tStickBase.style.top = ''; tStickKnob.style.transform = '';
+};
+tStickZone.addEventListener('pointerup', endStick);
+tStickZone.addEventListener('pointercancel', endStick);
+
+// ---- Throttle lever
+function setLever(v) {
+  touchCtl.lever = clamp(v, 0, 1);
+  const n = TOUCH_NEUTRAL, d = touchCtl.lever - n;
+  touchCtl.gas = d > 0.02 ? Math.min(1, (d - 0.02) / (1 - n - 0.02)) : 0;
+  touchCtl.brake = d < -0.02 ? Math.min(1, (-d - 0.02) / (n - 0.02)) : 0;
+  tLeverKnob.style.bottom = (touchCtl.lever * 100) + '%';
+  tLeverFill.style.bottom = (Math.min(n, touchCtl.lever) * 100) + '%';
+  tLeverFill.style.height = (Math.abs(d) * 100) + '%';
+  tLeverFill.className = d > 0 ? 'gas' : 'brake';
+}
+const lever = { id: null };
+function leverFromEvent(e) { const r = tLever.getBoundingClientRect(); setLever(1 - (e.clientY - r.top) / r.height); }
+tLever.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if (lever.id !== null) return;
+  lever.id = e.pointerId; leverFromEvent(e);
+  try { tLever.setPointerCapture(e.pointerId); } catch (err) {}
+});
+tLever.addEventListener('pointermove', e => { if (e.pointerId === lever.id) leverFromEvent(e); });
+const endLever = e => {
+  if (e.pointerId !== lever.id) return;
+  lever.id = null;
+  if (touchCtl.lever < TOUCH_NEUTRAL || !touchCtl.hold) setLever(TOUCH_NEUTRAL);      // the brake (and, with Hold off, the gas too) springs back
+};
+tLever.addEventListener('pointerup', endLever);
+tLever.addEventListener('pointercancel', endLever);
+setLever(TOUCH_NEUTRAL);
+
+// ---- Buttons
+const fireIds = new Set();
+tFire.addEventListener('pointerdown', e => { e.preventDefault(); fireIds.add(e.pointerId); touchCtl.fire = true; tFire.classList.add('down'); try { tFire.setPointerCapture(e.pointerId); } catch (err) {} });
+const endFire = e => { fireIds.delete(e.pointerId); if (!fireIds.size) { touchCtl.fire = false; tFire.classList.remove('down'); } };
+tFire.addEventListener('pointerup', endFire);
+tFire.addEventListener('pointercancel', endFire);
+const tapButton = (el, fn) => el.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); fn(); });
+tapButton(tGlider, () => { if (!game.paused) doAction('glider'); });
+tapButton(document.getElementById('t-pause'), () => { if (!game.paused) setPaused(true); });
+tapButton(document.getElementById('t-cam'), () => { if (!game.paused) doAction(viewMode ? 'view' : 'camDist'); });
+tapButton(document.getElementById('t-view'), () => { if (!game.paused) setViewMode(viewMode ? 0 : 1); });
+tapButton(document.getElementById('t-reset'), () => { if (!game.paused) doAction('reset'); });
+const tFull = document.getElementById('t-full');
+if (!document.fullscreenEnabled && !document.webkitFullscreenEnabled) tFull.style.display = 'none';
+tapButton(tFull, () => { if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document); else goFullscreen(); });
+
+// ---- Fullscreen, held sideways (Android; an iPhone gets there with Share > Add to Home Screen instead, see the manifest)
+function goFullscreen() {
+  const de = document.documentElement, req = de.requestFullscreen || de.webkitRequestFullscreen;
+  if (!req || document.fullscreenElement || document.webkitFullscreenElement) return;
+  try {
+    const p = req.call(de, { navigationUI: 'hide' });
+    const lock = () => { try { const q = screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape'); if (q && q.catch) q.catch(() => {}); } catch (e) {} };
+    if (p && p.then) p.then(lock, () => {}); else lock();
+  } catch (e) {}
+}
+
+// ---- Turning the touch controls on and off, and the first tap
+let firstTap = true;
+window.addEventListener('pointerdown', e => {
+  if (e.pointerType !== 'touch') return;
+  setTouchOn(true);
+  if (inputIsPad) setInputPad(false);
+}, true);
+// iPhones only start sound from the end of a tap (touchend / click), not from the moment the finger lands
+const tapUnlock = () => {
+  initAudio(); unlockMedia();
+  if (audio.ctx && fileMusic.cur === null && !fileMusic.paused) updateFileMusic(0);     // start the music right here, inside the tap, where Safari allows it
+  if (firstTap && TOUCH_DEVICE) { firstTap = false; goFullscreen(); }
+};
+window.addEventListener('touchend', tapUnlock, true);
+window.addEventListener('click', tapUnlock, true);
+try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}   // iPhone: play the game's sound even with the ringer switch on silent
+window.addEventListener('keydown', e => {                    // a keyboard (or a pad, below) takes over
+  const typing = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT');      // (not the phone's own keyboard, typing a name)
+  if (e.isTrusted && !typing) setTouchOn(false);
+}, true);
+if (TOUCH_DEVICE) setTouchOn(true);
+if (TOUCH_DEVICE) { const h = document.getElementById('title-hint'); if (h) h.textContent = 'TAP TO START'; }
+document.addEventListener('gesturestart', e => e.preventDefault());      // iPhone: no pinch-zooming the page in the middle of a ride
+
+// Once a frame: hide the controls behind menus, follow the glider and the pad
+const touchShow = { hidden: null, glider: null, gliderOk: null };
+function updateTouchControls() {
+  if (inputIsPad && touchCtl.on) setTouchOn(false);
+  if (!touchCtl.on) return;
+  const hidden = game.paused || game.quit;
+  if (hidden !== touchShow.hidden) { touchShow.hidden = hidden; touchEl.classList.toggle('hidden', hidden); if (hidden) releaseTouches(); }
+  if (game.quit && touchCtl.lever !== TOUCH_NEUTRAL) setLever(TOUCH_NEUTRAL);        // every ride starts with the throttle closed
+  const gl = !!player.glider.on, ok = gliderAllowed();
+  if (gl !== touchShow.glider) { touchShow.glider = gl; tGlider.classList.toggle('active', gl); }
+  if (ok !== touchShow.gliderOk) { touchShow.gliderOk = ok; tGlider.classList.toggle('off', !ok); }
+}
+
 // Turns the keyboard into a "controls" object.
 // Every rider is driven by one of these: { gas, brake, steer, pitchUp, pitchDown }
 // (steer: -1 = full right ... +1 = full left)
 function getKeyboardControls() {
   if (BOT.controls || BOT.auto) return botControls();
   const live = pad.on && !game.paused;
-  const gasAmt = Math.max(keys[bindings.gas] ? 1 : 0, live ? padVal('gas') : 0);       // the triggers are analog
-  const brakeAmt = Math.max(keys[bindings.brake] ? 1 : 0, live ? padVal('brake') : 0);
+  const tl = touchCtl.on && !game.paused;                                           // the touch controls (section 10b): an analog stick and throttle, like a pad's
+  const gasAmt = Math.max(keys[bindings.gas] ? 1 : 0, live ? padVal('gas') : 0, tl ? touchCtl.gas : 0);       // the triggers are analog
+  const brakeAmt = Math.max(keys[bindings.brake] ? 1 : 0, live ? padVal('brake') : 0, tl ? touchCtl.brake : 0);
   const kb = (keys[bindings.left] ? 1 : 0) - (keys[bindings.right] ? 1 : 0);
-  const stickSteer = live ? -pad.lx : 0;
+  const stickSteer = (live ? -pad.lx : 0) + (tl ? -touchCtl.sx : 0);
+  const stickY = (live ? pad.ly : 0) + (tl ? touchCtl.sy : 0);                      // + = stick pulled back (down)
   return {
     gas: gasAmt > 0.02,
     brake: brakeAmt > 0.02,
@@ -5401,12 +5627,12 @@ function getKeyboardControls() {
     kGas: keys[bindings.gas] ? 1 : 0, kBrake: keys[bindings.brake] ? 1 : 0,        // the keyboard's own gas / brake (the glider's tilt keys; the pad's triggers are kept free for a future propeller)
     rearBrake: Math.max(keys[bindings.rearBrake] ? 1 : 0, live ? padVal('rearBrake') : 0),
     steer: clamp(kb + stickSteer, -1, 1),
-    bodyLean: (live && !player.glider.on) ? clamp(pad.ly, -1, 1) : 0,   // left stick back / forward: the rider leans his body back / forward a little in the air (and tilts the bike a little, see applyPitchControls)
-    glideTilt: (live && player.glider.on) ? -pad.ly : 0,         // in the air under the wing the left stick also tilts it: forward = dive, back = flare
-    analog: inputIsPad && live && kb === 0,                    // a stick: the bars and the lean follow it at once
+    bodyLean: ((live || tl) && !player.glider.on) ? clamp(stickY, -1, 1) : 0,   // left stick back / forward: the rider leans his body back / forward a little in the air (and tilts the bike a little, see applyPitchControls)
+    glideTilt: ((live || tl) && player.glider.on) ? clamp(-stickY, -1, 1) : 0,         // in the air under the wing the left stick also tilts it: forward = dive, back = flare
+    analog: ((inputIsPad && live) || (tl && touchCtl.steering)) && kb === 0,          // a stick: the bars and the lean follow it at once
     pitchUp: heldAct('wheelie'),
     pitchDown: heldAct('nose'),
-    fire: heldAct('fire') && !game.paused,
+    fire: (heldAct('fire') || (tl && touchCtl.fire)) && !game.paused,
     gun1: heldAct('gun1') && !game.paused,
     gun2: heldAct('gun2') && !game.paused,
     gun3: heldAct('gun3') && !game.paused,
@@ -6300,9 +6526,9 @@ function updateFarShadow(p) {
   const moved = Math.hypot(p.x - shadowFar.cx, p.z - shadowFar.cz);
   if (shadowFar.valid && moved < E * 0.2 && now - shadowFar.last < 4000) return;           // redrawn when you have gone a fifth of the way out, or now and then as the sun moves
   _shC.copy(p); _shC.x = Math.round(_shC.x / 64) * 64; _shC.z = Math.round(_shC.z / 64) * 64;   // a coarse grid, so it jumps rarely...
-  snapToShadowTexels(_shC, E, 2048);                                                         // ...and always by whole texels, so the shadows keep their place
+  snapToShadowTexels(_shC, E, farLight.shadow.mapSize.x);                                                         // ...and always by whole texels, so the shadows keep their place
   shadowFar.cx = _shC.x; shadowFar.cy = _shC.y; shadowFar.cz = _shC.z; shadowFar.valid = true; shadowFar.last = now;
-  const sh = farLight.shadow, c = sh.camera, ts = 2 * E / 2048;
+  const sh = farLight.shadow, c = sh.camera, ts = 2 * E / sh.mapSize.x;
   c.left = -E; c.right = E; c.top = E; c.bottom = -E; c.near = 1; c.far = Math.max(E * 1.6, NEAR_SHADOW_D) + E * 1.8; c.updateProjectionMatrix();
   sh.bias = -0.0004; sh.normalBias = ts * 1.2;
   const back = Math.max(E * 1.6, NEAR_SHADOW_D);   // far enough back that a giant tree's crown, thousands of units along a low sun's ray, is still inside the shadow camera
@@ -6327,7 +6553,7 @@ const NEAR_SHADOW_D = 3200;                      // how far back along the sun's
 function updateShadowLight() {
   const p = player.state.pos;
   updateFarShadow(p);
-  snapToShadowTexels(_shC.copy(p), SHADOW_EXTENT, 2048);
+  snapToShadowTexels(_shC.copy(p), SHADOW_EXTENT, dirLight.shadow.mapSize.x);
   dirLight.position.set(_shC.x + sky.lightDir.x * NEAR_SHADOW_D, _shC.y + sky.lightDir.y * NEAR_SHADOW_D, _shC.z + sky.lightDir.z * NEAR_SHADOW_D);
   dirLight.target.position.copy(_shC);
 }
@@ -8868,22 +9094,23 @@ function playTitleIntro() {
   let revved = false, over = false, stopRev = null, watch = 0, tt = 0, safety = 0;
   const finish = () => { over = true; clearInterval(watch); clearTimeout(tt); clearTimeout(safety); };
   const rev = () => { if (!revved && !over && titleUp()) { revved = true; stopRev = playEngineRev(); } };
-  let el = null;
+  let el = null, freed = false;
+  const release = () => { if (el && !freed) { freed = true; freeMediaEl(el); } };      // (the element goes back for reuse: see newMediaEl)
   const halt = () => {                                  // the player moved on from the title: the voice and the rev end right there
     finish();
-    if (el) { try { el.pause(); } catch (e) {} }
+    release();
     if (stopRev) stopRev();
   };
   try {
-    el = new Audio(TITLE_STINGS[Math.floor(Math.random() * TITLE_STINGS.length)]);
-    el.volume = clamp(volGain(volume.master) * 1.0, 0, 1);
-    el.addEventListener('error', rev);                                                          // no recording: just the rev
-    el.addEventListener('ended', rev);
-    el.addEventListener('timeupdate', () => { if (el.duration && el.currentTime >= el.duration - 1.0) rev(); });  // rev begins as the echo tail fades
+    el = newMediaEl(TITLE_STINGS[Math.floor(Math.random() * TITLE_STINGS.length)]);
+    setMediaVol(el, clamp(volGain(volume.master) * 1.0, 0, 1));
+    el.onerror = rev;                                                                           // no recording: just the rev
+    el.onended = () => { rev(); release(); };
+    el.ontimeupdate = () => { if (el.duration && el.currentTime >= el.duration - 1.0) rev(); };   // rev begins as the echo tail fades
     tt = setTimeout(() => { if (!titleUp()) { halt(); return; } const p = el.play(); if (p && p.catch) p.catch(rev); }, 150);
     safety = setTimeout(() => { rev(); }, 6000);                                                 // safety net
     watch = setInterval(() => { if (!titleUp()) halt(); else if (revved && !stopRev) finish(); }, 80);
-    setTimeout(finish, 9000);
+    setTimeout(() => { finish(); release(); }, 9000);
   } catch (err) { rev(); }
 }
 function playEngineRev() {
@@ -9016,6 +9243,7 @@ function frameBody(frameTime, realSeconds, now, draw) {
   const clockStr = clockText(sky.dayT);
   if (clockEl.textContent !== clockStr) { clockEl.textContent = clockStr; if (game.page === 'settings') syncTimeControls(); }
   updateCrosshair();
+  updateTouchControls();
   if (draw) { if (game.workshop) renderWorkshop(now); else renderMainScene(); }
 }
 
