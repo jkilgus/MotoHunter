@@ -8,6 +8,20 @@ A 3D dirt bike game that runs in your web browser. Ride through big open hills o
 
 There's nothing to install. It works best in a desktop browser with a keyboard, and a game controller also works.
 
+## Inspirations
+
+Moto Hunter is inspired by my favorite games and game mechanics:
+
+- **Vehicle combat** from Interstate '76 and Twisted Metal
+- **Flowing hills with satisfying landings** from jumping over hills, like in Tribes, Motocross Madness and Smuggler's Run
+- **Beautiful sunsets and hang gliding** from Minecraft Java
+
+## Engine design goals
+
+The most important things to me during development, engine-wise, were keeping the framerate separate from the physics and allowing very high framerates for both the physics and the graphics, so that high-speed maneuvering never feels like you are being cheated. Tribes: Vengeance is such an incredibly fast-paced and precise game that the framerate and network connection start to hold you back. I want to reach those same super high speeds and that precision without those issues, which will be especially great for multiplayer.
+
+Right now the physics runs on its own fixed clock at 144 steps per second, whatever framerate the graphics are drawing at.
+
 ## Controls
 
 These are the default keys. You can change them from **Controls** on the title screen.
