@@ -22,6 +22,25 @@ The most important things to me during development, engine-wise, were keeping th
 
 Right now the physics runs on its own fixed clock at 144 steps per second, whatever framerate the graphics are drawing at.
 
+Besides high framerates, super far view distances were very important, with minimal to no pop-in. I also tried to put in as much real-life physics as possible. It's not perfect, but it has a decent amount of physics. I have extensive experience racing cars in real life and riding motorcycles, dirt bikes and all kinds of off-road machines, so I know how they really work and what they really feel like to ride, and I tried to bring that into the game.
+
+## Movement first
+
+One thing that bothers me, and I think a lot of other people, about a lot of games is that walking places can be boring. But fast travel is boring too. I wanted movement itself to be satisfying first and foremost in this game.
+
+Everything else can be added on top of that to make an amazing game, with RPG, arcade and multiplayer features, story modes and more. But at the base of it all will be satisfying, fun travel: motorcycles, hang gliders, and probably in the future going on foot, skis and all other manner of fun travel.
+
+## Roadmap
+
+Planned features:
+
+- **Hill climb mode**
+- **RPG mode** with random tiered loot and upgrades
+- **A full set of story missions**, with cutscenes
+- **Auto mode**, like Gran Turismo: you set the objectives, settings and loadout, and the rider pilots the bike himself to go and complete them. You can just supervise, or take over or tweak the auto ride as needed.
+- **Multiplayer**
+- **More ways to travel**, such as on foot and on skis
+
 ## Controls
 
 These are the default keys. You can change them from **Controls** on the title screen.
