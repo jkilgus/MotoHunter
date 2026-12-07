@@ -84,7 +84,7 @@ The game is plain HTML and JavaScript with no build step. It uses [three.js](htt
 ## Files
 
 - `index.html` is the page, with the menus and the on-screen display.
-- `Dirtbike3D_v4.5.0.js` is the game itself: terrain, physics, riders, AI, weapons and missions.
+- `Dirtbike3D_v4.5.1.js` is the game itself: terrain, physics, riders, AI, weapons and missions.
 - `music/` and `sound/` hold the soundtrack and the title voice.
 - `manifest.json` and `icons/` let phones add the game to the home screen.
 - `ChangeLog.txt` lists what changed in each version.

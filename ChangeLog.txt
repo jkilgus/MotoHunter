@@ -2,6 +2,11 @@ MOTO HUNTER - CHANGE LOG
 Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
+v4.5.1
+- Music: a new Kick drum slider in the Sound menu tames the kick in the six soundtrack songs without touching the bass line. It only dips the kick's punch (about 60 to 140 Hz) for the instant each kick hits, so bass notes between hits play as mixed. 100% is the mix as made.
+- Phones and tablets start at 100% (unchanged); desktops start at 50%, for real speakers. The setting is remembered per device.
+- Needs the game served over the web (GitHub Pages or a local server); opened straight from disk, the slider is greyed out and the songs play as mixed.
+
 v4.5.0
 - Phones: the throttle lever now sits right against the right edge of the screen and always stays below the tachometer. The drawn track is a little narrower, but the area your thumb can grab is the same size.
 - Phones: a FULLSCREEN button on the title screen. On Android it goes fullscreen; on an iPhone (which has no fullscreen for web pages) it explains Share > Add to Home Screen, and it hides once the game is opened from the home screen.

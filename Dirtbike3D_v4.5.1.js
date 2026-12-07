@@ -1,4 +1,4 @@
-// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.5.0.js | Version 4.5.0 | Built 2026-12-06 11:15 EST (America/New_York) | Author: James Bjarne Kilgus
+// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.5.1.js | Version 4.5.1 | Built 2026-12-07 09:30 EST (America/New_York) | Author: James Bjarne Kilgus
 /* ============================================================================
    3D DIRTBIKE HILLS
 
@@ -81,7 +81,7 @@ const MANUAL_SHIFT_COOLDOWN = 45;  // physics steps
 // --- Physics
 const BOT = { on: false, controls: null, god: false, auto: null, log: [] };
 function botEvent(type, msg) { if (!BOT.on) return; BOT.log.push({ t: Math.round(simTime * 100) / 100, type, msg }); if (BOT.log.length > 3000) BOT.log.shift(); }   // the bot's event log (does nothing in normal play)   // the test interface, see the BOT INTERFACE section near the end
-const GAME_VERSION = '4.5.0';        // shown on the title screen (see the version rule at the top of this file)
+const GAME_VERSION = '4.5.1';        // shown on the title screen (see the version rule at the top of this file)
 const GRAVITY = 0.34;
 const BIKE_MASS = 2.5;             // heavier = engine/brake/drag forces change speed more slowly (more momentum feel)
 const DRIVE_FORCE = 0.22;          // wheel push per step in top gear at peak torque (shorter gears multiply it)
@@ -3478,6 +3478,44 @@ function fileMusicVolume() {
   const duck = game.paused && !game.soft && !game.quit ? 0.5 : 1;                // half volume behind the pause menu
   return Math.min(1, volGain(volume.master) * Math.min(1, volGain(volume.music) * 2.4) * duck);
 }
+// KICK TAMER (dynamic EQ): a peaking cut around the kick drum's punch (about 60-140 Hz) that only dips while a kick hits.
+// A side branch listens to that band, follows its loudness, and pushes the cut's gain down by up to KICK_MAX_CUT dB on each hit;
+// the steady bass line underneath stays as mixed. Built from stock Web Audio nodes (no worklet).
+const KICK_FREQ = 90, KICK_Q = 0.9, KICK_MAX_CUT = 18;   // centre (Hz), width, deepest cut at Kick 0% (dB)
+const KICK_THRESH = -22, KICK_RANGE = 10;               // band level (dB) where the cut starts, and how many dB more until it is full
+let kickCurves = null;
+function kickCurvesFor() {
+  if (kickCurves) return kickCurves;
+  const n = 16385, sq = new Float32Array(n), map = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = i / (n - 1) * 2 - 1;
+    sq[i] = x * x;                                                        // band signal -> power
+    const db = x > 0 ? 10 * Math.log10(x) : -200;                         // smoothed power -> 0..1 cut
+    map[i] = Math.min(1, Math.max(0, (db - KICK_THRESH) / KICK_RANGE));
+  }
+  return (kickCurves = { sq, map });
+}
+function createKickTamer(ctx) {
+  const c = kickCurvesFor();
+  const input = ctx.createGain();
+  const eq = ctx.createBiquadFilter(); eq.type = 'peaking'; eq.frequency.value = KICK_FREQ; eq.Q.value = KICK_Q; eq.gain.value = 0;
+  const band = ctx.createBiquadFilter(); band.type = 'bandpass'; band.frequency.value = KICK_FREQ; band.Q.value = 1.0;
+  const square = ctx.createWaveShaper(); square.curve = c.sq;
+  const smooth = ctx.createBiquadFilter(); smooth.type = 'lowpass'; smooth.frequency.value = 20; smooth.Q.value = 0.5;
+  const shape = ctx.createWaveShaper(); shape.curve = c.map;
+  const depth = ctx.createGain(); depth.gain.value = 0;                 // -dB of cut at a full hit; 0 = off
+  input.connect(eq);
+  input.connect(band); band.connect(square); square.connect(smooth); smooth.connect(shape); shape.connect(depth); depth.connect(eq.gain);
+  return { input, output: eq, depth };
+}
+// Kick slider 0..100 (100 = as mixed) -> dB of cut at a full hit. Phones keep the mix as it is (100); desktop speakers start at 50.
+const kickDepthDb = v => -KICK_MAX_CUT * (1 - v / 100);
+const KICK_DEFAULT = TOUCH_DEVICE ? 100 : 50;
+volume.kick = KICK_DEFAULT;                                           // (loaded from storage with the Sound menu sliders)
+const KICK_POSSIBLE = location.protocol !== 'file:';                  // a page opened from disk can't feed Web Audio, so the tracks play untouched
+function setTrackKick(el) { if (el && el.kick) el.kick.gain.value = el.isMusic ? kickDepthDb(volume.kick) : 0; }
+function applyKick() { const c = fileMusic.cur; if (c && !c.synth) setTrackKick(c.el); for (const o of fileMusic.old) if (!o.synth) setTrackKick(o.el); }
+
 // ---- iPhone and iPad sound: Safari only plays an <audio> element that was first started from a tap, and it ignores el.volume
 // (always full). So on the first tap a few elements are started silently ("unlocked") and then reused for every track and the title
 // voice; and where the volume can't be set, each one plays through a Web Audio gain instead. Elsewhere this changes nothing.
@@ -3497,8 +3535,14 @@ function newMediaEl(src) {
   const el = mediaPool.free.pop() || new Audio();
   el.onerror = el.onended = el.ontimeupdate = null; el.loop = false; delete el.dataset.dead;
   el.src = src;
-  if (MEDIA_VOLUME_FIXED && audio.ctx && location.protocol !== 'file:' && !el.gainNode) {      // (a page opened from disk can't feed Web Audio: it would go silent)
-    try { const node = audio.ctx.createMediaElementSource(el); el.gainNode = audio.ctx.createGain(); node.connect(el.gainNode); el.gainNode.connect(audio.ctx.destination); } catch (e) {}
+  el.isMusic = false; setTrackKick(el);                                  // (playTrack marks its tracks as music; anything else plays with no kick cut)
+  const routed = MEDIA_VOLUME_FIXED || !TOUCH_DEVICE || volume.kick < 100;   // iPhone (for the volume) and desktop or a moved Kick slider (for the kick tamer)
+  if (routed && audio.ctx && KICK_POSSIBLE && !el.gainNode) {            // (a page opened from disk can't feed Web Audio: it would go silent)
+    try {
+      const node = audio.ctx.createMediaElementSource(el), kt = createKickTamer(audio.ctx);
+      el.gainNode = audio.ctx.createGain(); el.kick = kt.depth; el.volume = 1;      // (from now on the gain node sets the volume)
+      node.connect(kt.input); kt.output.connect(el.gainNode); el.gainNode.connect(audio.ctx.destination);
+    } catch (e) {}
   }
   return el;
 }
@@ -3518,7 +3562,7 @@ function playTrack(i, loop) {
     return;
   }
   const el = newMediaEl(t.file);
-  el.preload = 'auto'; el.loop = loop;
+  el.preload = 'auto'; el.loop = loop; el.isMusic = true; setTrackKick(el);
   el.onerror = () => { if (el.dataset.dead) return; fileMusic.failed = true; audio.musicMenu = null; };      // (a track we threw away ourselves is not a failure)
   el.onended = () => { if (el === (fileMusic.cur && fileMusic.cur.el) && !loop) { if (fileMusic.override !== null) fileMusic.override = (fileMusic.override + 1) % MUSIC_TRACKS.length; else fileMusic.ride++; fileMusic.idx = -1; } };
   const rec = { el, i, fade: 0, loop };
@@ -4375,6 +4419,15 @@ for (const key of ['master', 'sfx', 'gun', 'hit', 'music']) {
     applyVolumes();
     e.target.blur();
   });
+}
+// Kick drum: how hard the kick hits in the music tracks (100% = as mixed). See createKickTamer.
+{
+  const sl = document.getElementById('vol-kick'), lab = document.getElementById('vol-kick-val');
+  const saved = parseInt(loadSetting('vol.kick', String(KICK_DEFAULT)), 10);
+  volume.kick = isNaN(saved) ? KICK_DEFAULT : clamp(saved, 0, 100);
+  sl.value = volume.kick; lab.textContent = volume.kick + '%';
+  if (!KICK_POSSIBLE) { sl.disabled = true; lab.textContent = 'web only'; sl.parentElement.title = 'Needs the game served over http(s); opened from disk the tracks play as mixed.'; }
+  sl.addEventListener('input', e => { volume.kick = parseInt(e.target.value, 10); lab.textContent = volume.kick + '%'; saveSetting('vol.kick', volume.kick); applyKick(); e.target.blur(); });
 }
 quitBtn.addEventListener('click', () => { quitBtn.blur(); quitToMenu(); });
 
