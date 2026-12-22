@@ -6,10 +6,11 @@ name: Publish site and previews
 on:
   push:
     branches: [main]
-  # pull_request_target runs this file and the build script as they are on main,
-  # never the pull request's copy. The pull request's files are only copied, not run.
-  pull_request_target:
-    types: [opened, reopened, synchronize, edited, closed]
+  # Starts after preview-request.yml, whenever a pull request changes. It always uses this file
+  # and the build script from main. The pull request's files are only copied, not run.
+  workflow_run:
+    workflows: ["Pull request changed"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -26,7 +27,7 @@ concurrency:
 jobs:
   publish:
     # Pull requests from forks don't get a preview: their pages would run on this site's address.
-    if: github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
