@@ -81,6 +81,8 @@ On iPhone, tap **Share > Add to Home Screen** to play full screen. Phones use a 
 
 The game is plain HTML and JavaScript with no build step. It uses [three.js](https://threejs.org/) r128, loaded from a CDN, so you need an internet connection. To run a local copy, download the repository and open `index.html` in your browser. Keep the `.js` file and the `music` and `sound` folders next to it.
 
+Versions still being worked on (open pull requests) can be played from the [previews page](https://jkilgus.github.io/MotoHunter/preview/). They share saved settings and profiles with the live game in the same browser.
+
 ## Files
 
 - `index.html` is the page, with the menus and the on-screen display.
@@ -88,6 +90,7 @@ The game is plain HTML and JavaScript with no build step. It uses [three.js](htt
 - `music/` and `sound/` hold the soundtrack and the title voice.
 - `manifest.json` and `icons/` let phones add the game to the home screen.
 - `ChangeLog.txt` lists what changed in each version.
+- `CREDITS.md` lists art, audio and code by other people, with their licenses.
 
 ## License
 
