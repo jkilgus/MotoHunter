@@ -1,4 +1,4 @@
-<!-- MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.5.0.html | Version 4.5.0 | Built 2026-12-06 11:15 EST (America/New_York) | Author: James Bjarne Kilgus | needs Dirtbike3D_v4.5.0.js, plus the music and sound folders, next to it -->
+<!-- MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.5.2.html | Version 4.5.2 | Built 2026-12-06 11:15 EST (America/New_York) | Author: James Bjarne Kilgus | needs Dirtbike3D_v4.5.2.js, plus the music and sound folders, next to it -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -498,6 +498,8 @@
       #title-foot { bottom: 6px; font-size: 11px; left: calc(env(safe-area-inset-left, 0px) + 14px); right: calc(env(safe-area-inset-right, 0px) + 14px); }
     }
   </style>
+  <!-- The story campaign, the title screen and the garage wear the 1970s look in this file -->
+  <link rel="stylesheet" href="campaign/campaign.css?v=4.5.2">
 
   <!-- Three.js r128 exposes a global THREE used by Dirtbike3D.js -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -580,6 +582,16 @@
     <div class="hp-track"><div id="hp-fill"></div></div>
   </div>
 
+  <!-- Campaign HUD: target brackets and markers (c-glass), radar, objective, CB radio, clock, boss bar, pickups, cutscene bars and titles -->
+  <canvas id="c-glass"></canvas>
+  <canvas id="c-radar" width="300" height="300"></canvas>
+  <div id="c-obj"><b id="c-obj-main"></b><span id="c-obj-sub"></span></div>
+  <div id="c-mid"><div id="c-clock"></div><div id="c-boss"><b id="c-boss-name"></b><div><i id="c-boss-fill"></i></div></div></div>
+  <div id="c-toasts"></div>
+  <div id="c-radio"><canvas id="c-radio-face" width="168" height="168"></canvas><div><b id="c-radio-name"></b><p id="c-radio-text"></p></div></div>
+  <div id="c-bars"><i></i><i></i><span id="c-skip"></span></div>
+  <div id="c-title"><canvas id="c-title-cv" width="1500" height="190"></canvas><p id="c-title-sub"></p></div>
+
   <!-- Wipeout message -->
   <div id="crash-banner">
     <h2>WIPEOUT!</h2>
@@ -594,22 +606,37 @@
     <canvas id="tachometer" width="210" height="210"></canvas>
   </div>
 
+  <!-- Mission won: a receipt from Rosie's garage -->
   <div id="mission-success" class="overlay">
-    <div class="menu-card">
-      <h2>MISSION SUCCESS</h2>
-      <p>The warehouse clan has been cleared out.</p>
-      <p style="font-size:34px;margin:6px 0 14px">Time: <b id="mission-time">0:00.0</b></p>
-      <button id="mission-replay-btn">REPLAY MISSION</button>
-      <button id="mission-keep-btn" class="secondary">KEEP PLAYING</button>
-      <button id="mission-setup-btn" class="secondary">CONTINUE</button>
+    <div class="c-receipt">
+      <div class="rc-slip">
+        <h2>ROSIE'S GARAGE</h2>
+        <p class="rc-sub">Main Street, Saltwell &middot; No refunds &middot; Wipe your boots</p>
+        <h3 id="c-receipt-name"></h3>
+        <p class="rc-sub" id="c-receipt-place"></p>
+        <div id="c-receipt-rows"></div>
+        <p class="rc-time"><span>Time on the road</span> <b id="mission-time">0:00.0</b></p>
+        <p class="rc-sub"><span id="c-record"></span> <span id="c-receipt-kills"></span></p>
+        <div class="rc-stamp">PAID</div>
+      </div>
+      <div class="rc-note">
+        <div id="c-receipt-text"></div>
+        <p class="rc-loot">Found: <b id="c-receipt-loot"></b></p>
+        <button id="mission-setup-btn">CONTINUE</button>
+        <button id="mission-replay-btn" class="secondary">RIDE IT AGAIN</button>
+        <button id="mission-keep-btn" class="secondary">KEEP RIDING HERE</button>
+      </div>
     </div>
   </div>
 
   <div id="mission-fail" class="overlay">
-    <div class="menu-card">
-      <h2>MISSION FAILED</h2>
-      <button id="mission-fail-restart">RESTART MISSION</button>
+    <div class="menu-card c-fail">
+      <h2>WRECKED</h2>
+      <p id="c-fail-why"></p>
+      <button id="c-fail-check">FROM THE CHECKPOINT</button>
+      <button id="mission-fail-restart">FROM THE START</button>
       <button id="mission-fail-quit" class="secondary">QUIT</button>
+      <p id="c-fail-hint"></p>
     </div>
   </div>
 
@@ -617,7 +644,7 @@
 
   <div id="mission-setup">
     <div id="ms-panel">
-      <h1>BIKE SETUP</h1>
+      <h1>THE BIKE</h1>
       <h3>BIKE</h3>
       <div class="ms-bike"><button class="ms-arrow" disabled title="Locked">&#9664;</button><canvas id="ms-thumb" width="336" height="168"></canvas><button class="ms-arrow" id="ms-next" disabled title="Locked">&#9654;</button></div>
       <div class="ms-name">80cc 4-Stroke</div>
@@ -626,9 +653,6 @@
       <label class="ms-row locked" id="ms-gun2-row"><input type="checkbox" id="ms-gun2" disabled> <span id="ms-gun2-text">Gun 2 &mdash; Forward (locked)</span></label>
       <label class="ms-row locked" id="ms-gun3-row"><input type="checkbox" id="ms-gun3" disabled> <span id="ms-gun3-text">Gun 3 &mdash; Rear (locked)</span></label>
       <label class="ms-row locked" id="ms-glider-row"><input type="checkbox" id="ms-glider" disabled> <span id="ms-glider-text">Hang glider &mdash; Space (locked)</span></label>
-      <h3>ENGINE</h3>
-      <div class="ms-row locked"><span class="ms-lab">Power</span><input type="range" min="50" max="200" value="100" disabled><span class="ms-val">Stock</span></div>
-      <div class="ms-row locked"><span class="ms-lab">Gearing</span><input type="range" min="50" max="200" value="100" disabled><span class="ms-val">Stock</span></div>
       <h3>JACKET COLOR</h3>
       <div class="ms-swatches" id="ms-swatches"></div>
       <h3>BIKE COLOR</h3>
@@ -637,7 +661,7 @@
       <div class="ms-logos" id="ms-logos"></div>
     </div>
     <div id="ms-top">
-      <button id="ms-back">BACK</button>
+      <button id="ms-back">&#9664; MAP</button><div id="c-order"><small>WORK ORDER</small><b id="c-order-name"></b></div>
       <div id="ms-mission">
         <button class="ms-arrow" id="ms-mprev" disabled>&#9664;</button>
         <canvas id="ms-mthumb" width="220" height="165"></canvas>
@@ -646,9 +670,33 @@
       </div>
     </div>
     <div id="ms-name-box"><label for="ms-name">PLAYER NAME</label><select id="ms-player"></select><input id="ms-name" type="text" maxlength="16" placeholder="Enter your name" autocomplete="off" spellcheck="false"><div id="ms-name-hint"></div></div>
-    <button id="ms-start">START</button>
+    
+    <div id="c-shop"><h2>PARTS &amp; LABOR</h2><p class="can"><b id="c-can">0</b> scrap in the coffee can</p><div id="c-shop-list"></div><span id="c-shop-job" hidden></span></div>
+    <button id="ms-start">RIDE OUT</button>
   </div>
   <div id="mission-fade"></div>
+
+  <!-- Story campaign: road map, story card and the last page -->
+  <div id="c-map" class="c-page">
+    <div class="paper"><canvas id="c-map-cv" width="1500" height="960"></canvas><svg id="c-string" viewBox="0 0 100 100" preserveAspectRatio="none"></svg><div id="c-pins"></div></div>
+    <div class="side">
+      <div id="c-license"><small>RIDER'S LICENSE</small><select id="c-player"></select><input id="c-name" type="text" maxlength="16" placeholder="Sign here" autocomplete="off" spellcheck="false"><span id="c-name-hint"></span></div>
+      <div id="c-ticket">
+        <small id="ct-act"></small><h2 id="ct-name"></h2><p class="where" id="ct-place"></p><p id="ct-blurb"></p>
+        <dl><dt>Pays</dt><dd id="ct-pay"></dd><dt>Best time</dt><dd id="ct-best"></dd><dt>Coffee can</dt><dd id="ct-can"></dd><dt>Bike</dt><dd id="ct-hp"></dd></dl>
+        <button id="ct-go">TAKE THE JOB</button>
+      </div>
+      <button id="c-map-back">&#9664; BACK TO TITLE</button>
+    </div>
+  </div>
+  <div id="c-card" class="c-page">
+    <div class="desk">
+      <div class="polaroid"><canvas id="cc-photo" width="640" height="440"></canvas><b id="cc-name"></b><span id="cc-when"></span></div>
+      <div class="sheet"><small id="cc-n"></small><p id="cc-story"></p><div id="cc-order"><h3>THE JOB</h3><ul id="cc-brief"></ul><p id="cc-pay"></p></div></div>
+      <div class="acts"><button id="cc-back" class="ghost">&#9664; MAP</button><button id="cc-go">TO THE GARAGE</button></div>
+    </div>
+  </div>
+  <div id="c-end" class="c-page"><canvas id="ce-cv" width="1500" height="230"></canvas><p>The claw came down off the Crown on a Tuesday. By Friday somebody had painted a rooster over it.<br>Rosie took the ledger to the county. Pike still owes her a week of dishes. Fuse is not allowed near the propane.<br>The Dust Dawgz ride on.</p><p class="tot">Your best times add up to <b id="ce-total"></b></p><button id="ce-back">ROLL CREDITS</button></div>
 
   <!-- Pause menu (Esc) -->
   <div id="pause-word" style="display:none;position:fixed;inset:0;align-items:center;justify-content:center;z-index:90;pointer-events:none;font:700 64px Calibri,Segoe UI,sans-serif;letter-spacing:.2em;color:#fff;text-shadow:0 2px 12px #000">Pause</div>
@@ -807,16 +855,20 @@
   <!-- Title screen (Quit goes here: a web page can't close its own tab) -->
   <div id="title-fade"></div>
   <div id="title-screen" class="overlay">
-    <div class="t-tint"></div><div class="t-shade"></div><div class="t-scan"></div>
-    <canvas id="title-logo"></canvas>
-    <div id="title-buttons">
-      <button class="tbtn big" id="just-ride-btn">Just Ride</button>
-      <button class="tbtn big" id="single-btn">Singleplayer</button>
-      <button class="tbtn big" id="controls-btn" data-page="controls">Controls</button>
-      <button class="tbtn big" id="settings-btn">Settings</button>
+    <div class="t-tint"></div><div class="t-shade"></div><div class="t-scan"></div><div id="c-title-dip"></div>
+    <canvas id="title-logo" hidden></canvas>
+    <canvas id="c-logo" width="1330" height="560"></canvas>
+    <div id="c-dash">
+      <div class="gauge"><i id="c-needle"></i><span></span></div>
+      <div id="title-buttons">
+        <button class="tbtn big" id="single-btn">Story</button>
+        <button class="tbtn big" id="just-ride-btn">Just Ride</button>
+        <button class="tbtn big" id="controls-btn" data-page="controls">Controls</button>
+        <button class="tbtn big" id="settings-btn">Settings</button>
+      </div>
     </div>
     <button id="title-full" title="Fullscreen">&#x26F6; FULLSCREEN</button>
-    <div id="title-foot"><span>&copy; MOTO HUNTER</span><span id="title-hint">PRESS ANY KEY</span><span><b id="title-version">v4.5.0</b> &bull; 1 PLAYER</span></div>
+    <div id="title-foot"><span>&copy; MOTO HUNTER</span><span id="title-hint">PRESS ANY KEY</span><span><b id="title-version">v4.5.2</b> &bull; 1 PLAYER</span></div>
   </div>
 
   <!-- Level select: 4 tiles per page -->
@@ -834,7 +886,7 @@
   <!-- Mission select (Singleplayer): same layout as level select, all grayed out for now -->
   <div id="mission-select" class="overlay">
     <div class="level-panel">
-      <h2>SINGLEPLAYER &mdash; CHOOSE A MISSION</h2>
+      <h2>STORY &mdash; CHOOSE A MISSION</h2>
       <div id="mission-grid" class="level-grid"></div>
       <div class="level-actions">
         <span class="level-page">More missions coming soon</span>
@@ -855,10 +907,18 @@
     <div id="t-steer-zone"><div id="t-stick-base"><div id="t-stick-knob"></div></div><span class="t-hint">STEER</span></div>
     <div id="t-glider">GLIDER</div>
     <div id="t-fire">FIRE</div>
+    <div id="t-jet" class="c-t">JET</div>
+    <div id="t-tgt" class="c-t">LOCK</div>
     <div id="t-throttle"><span class="t-lab t-lab-gas">GAS</span><span class="t-lab t-lab-brake">BRAKE</span><div id="t-thr-line"></div><div id="t-thr-fill"></div><div id="t-thr-knob"></div></div>
   </div>
   <div id="t-rotate"><div>&#x21BB;</div>Turn your phone sideways to ride</div>
 
-  <script src="Dirtbike3D_v4.5.0.js" defer></script>
+  <script src="Dirtbike3D_v4.5.2.js" defer></script>
+  <script src="campaign/kit.js?v=4.5.2" defer></script>
+  <script src="campaign/engine.js?v=4.5.2" defer></script>
+  <script src="campaign/props.js?v=4.5.2" defer></script>
+  <script src="campaign/maps.js?v=4.5.2" defer></script>
+  <script src="campaign/missions.js?v=4.5.2" defer></script>
+  <script src="campaign/ui.js?v=4.5.2" defer></script>
 </body>
 </html>

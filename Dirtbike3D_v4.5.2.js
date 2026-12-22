@@ -1,4 +1,4 @@
-// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.5.0.js | Version 4.5.0 | Built 2026-12-06 11:15 EST (America/New_York) | Author: James Bjarne Kilgus
+// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.5.2.js | Version 4.5.2 | Built 2026-12-06 11:15 EST (America/New_York) | Author: James Bjarne Kilgus
 /* ============================================================================
    3D DIRTBIKE HILLS
 
@@ -35,6 +35,9 @@
        { gas, brake, steer (-1..1, + = left), pitchUp, pitchDown }
      The keyboard produces those controls for the player, the AI code produces
      them for computer riders. (Remote players could do the same later.)
+
+   THE STORY CAMPAIGN lives in its own files (campaign/*.js, loaded after this one). This file only calls into it
+   through the CAMP object below: every hook is optional, so the game still runs if those files are missing.
    ========================================================================== */
 
 
@@ -79,9 +82,11 @@ const AUTO_SHIFT_COOLDOWN = 18;    // physics steps
 const MANUAL_SHIFT_COOLDOWN = 45;  // physics steps
 
 // --- Physics
+// Hooks filled in by campaign/*.js (see campaign/engine.js for what each one does)
+const CAMP = { obstacles: [], obsVersion: 0 };
 const BOT = { on: false, controls: null, god: false, auto: null, log: [] };
 function botEvent(type, msg) { if (!BOT.on) return; BOT.log.push({ t: Math.round(simTime * 100) / 100, type, msg }); if (BOT.log.length > 3000) BOT.log.shift(); }   // the bot's event log (does nothing in normal play)   // the test interface, see the BOT INTERFACE section near the end
-const GAME_VERSION = '4.5.0';        // shown on the title screen (see the version rule at the top of this file)
+const GAME_VERSION = '4.5.2';        // shown on the title screen (see the version rule at the top of this file)
 const GRAVITY = 0.34;
 const BIKE_MASS = 2.5;             // heavier = engine/brake/drag forces change speed more slowly (more momentum feel)
 const DRIVE_FORCE = 0.22;          // wheel push per step in top gear at peak torque (shorter gears multiply it)
@@ -890,6 +895,7 @@ function applySky() {
     dirLight.intensity = MOON.intensity * smoothStepJS(-3.5, -8, e);
   }
   hemiLight.color.copy(k.hemiSky); hemiLight.groundColor.copy(k.hemiGround); hemiLight.intensity = k.hemiIntensity;
+  if (CAMP.hemi) CAMP.hemi(hemiLight);                     // light bounced off snow or red rock, not off grass
 
   // Cloud shadows: where the ray from a ground point toward the sun meets the cloud layer (per unit of height)
   const sd = skyDirection(Math.max(e, 15), az);
@@ -906,7 +912,8 @@ function setDayTime(t) {
 // Called once per drawn frame (not while paused)
 function advanceSky(seconds) {
   sky.clock += seconds;
-  if (sky.cycle) {
+  if (CAMP.sky && CAMP.sky(seconds)) { /* a story mission sets its own light */ }
+  else if (sky.cycle) {
     const frozen = game.mission && game.mission.m.clan && sky.dayT >= 15 / 24 && sky.dayT < 18 / 24;   // mission 1: the sun stops just before it sets, so the Commander can still be chased in the air
     sky.dayT = (sky.dayT + seconds / (sky.dayMinutes * 60)) % 1;
     if (frozen && sky.dayT > 17.75 / 24) sky.dayT = 17.75 / 24;
@@ -1372,6 +1379,7 @@ let groundRefY = -1e9;
 function getTerrainHeight(x, z) {
   const h = currentLevel.height(x, z);
   if (groundRefY > -1e8 && WAREHOUSE.active) { const w = warehouseSurface(x, z, groundRefY); if (w > h) return w; const t = giantSurface(x, z, groundRefY); if (t > h) return t; }
+  if (groundRefY > -1e8 && CAMP.surfaceY) { const c = CAMP.surfaceY(x, z, groundRefY); if (c > h) return c; }      // decks, bridges and roofs you can ride on
   return h;
 }
 
@@ -1391,6 +1399,7 @@ function getTrailValue(x, z) {
 }
 
 function getSurfaceGrip(x, z) {
+  if (CAMP.grip) { const g = CAMP.grip(x, z); if (g) return g; }                 // ice, oil, wet rock... (campaign maps)
   if (getTrailValue(x, z) < TRAIL_THRESHOLD) {
     return { staticMu: 0.95, kineticMu: 0.62, slick: false }; // Packed dirt trail (higher bite)
   }
@@ -1431,6 +1440,7 @@ function getTerrainColor(height, x, z, trailScale = 1, palette = currentLevel.pa
       if (k > 0) { tempColor.lerp(ROAD_COLOR, 0.9 * k); { const m = 0.92 + 0.16 * hash2D(Math.floor(x * 0.4), Math.floor(z * 0.4)); tempColor.r *= m; tempColor.g *= m; tempColor.b *= m; } }
     }
   }
+  if (p.paint) p.paint(height, x, z, trailScale);          // a map's own touches (tarmac, quarry benches, snow ruts)
   return tempColor;
 }
 
@@ -2029,9 +2039,10 @@ function createDebrisLayer(cfg) {
     const pz = (wj + 0.1 + debrisHash(wi, wj, 2) * 0.8) * cfg.cell;
     if (WAREHOUSE.active && Math.min(warehouseEdgeDist(px, pz, WAREHOUSE), warehouseEdgeDist(px, pz, WAREHOUSE2)) < WAREHOUSE.padFlat - 1) { hide(tufts, slot); hide(rocks, slot); return; }
     if (WAREHOUSE.active && roadQuery(px, pz) && ROADQ.d < ROAD.halfW + 4) { hide(tufts, slot); hide(rocks, slot); return; }
+    if (CAMP.bare && CAMP.bare(px, pz)) { hide(tufts, slot); hide(rocks, slot); return; }
     const h = getDrawnTerrainHeight(px, pz);
     const onTrail = getTrailValue(px, pz) < TRAIL_THRESHOLD * 1.75;
-    const grassy = h > 185 ? 0 : h > 85 ? Math.max(0, 1 - (h - 85) / 80) : 1;     // grass thins out on rock and snow
+    const grassy = currentLevel.noGrass ? 0 : h > 185 ? 0 : h > 85 ? Math.max(0, 1 - (h - 85) / 80) : 1;     // grass thins out on rock and snow
     const hay = getHayPatch(px, pz);
 
     // --- grass tuft (golden inside hay patches)
@@ -2228,7 +2239,30 @@ const GLIDER = {
   windX: 0.8, windZ: 0.6,   // the breeze blows toward this direction; slopes facing into it push the glider up
   windSpeed: 18,
   crashImpact: 48,          // hitting the ground faster than this (into the surface) wrecks you
+  // Second stage: hold the jet key and the wing tips fold back into a dart. It flies faster but lifts less and turns wider
+  sweepTrim: 0.5, sweepRatio: 7.5, sweepTurn: 0.6, sweepTop: 70,   // extra trim speed (share), glide ratio, turn rate left, extra top speed
 };
+// Fuse's jet boosters: a pair of model-plane turbines strapped to the seat rails. They burn hot, so they need to breathe now and then.
+const JET = {
+  thrust: 21,               // world units / s^2 along the flight path, both engines lit
+  spool: 0.035,             // how quickly they light and die (per step)
+  heatUp: 1 / 7, heatDown: 1 / 3.5,        // seconds of full burn to overheat, and to cool from red hot
+  flameout: 2.6,            // seconds they refuse to light after overheating
+  groundShare: 0.8, groundTop: 165,        // on the ground: share of the thrust, and the speed where the push is all gone
+};
+function stepJets(rider, want) {
+  const g = rider.glider;
+  if (!rider.jet) rider.jet = { heat: 0, fire: 0, out: 0, power: 1 };
+  const j = rider.jet, ok = !!rider.jets && !rider.state.crashed && !rider.bail;
+  if (j.out > 0) { j.out -= FIXED_STEP; want = 0; }
+  if (!ok) want = 0;
+  j.fire += (clamp(want, 0, 1) - j.fire) * gainPerStep(want > j.fire ? JET.spool : JET.spool * 2);
+  if (j.fire < 0.003) j.fire = 0;
+  j.heat = clamp(j.heat + (want > 0.05 ? want * JET.heatUp * (j.cool || 1) : -JET.heatDown) * FIXED_STEP, 0, 1);
+  if (j.heat >= 1 && want > 0) { j.out = JET.flameout; if (CAMP.onFlameout) CAMP.onFlameout(rider); }
+  g.sweep = (g.sweep || 0) + ((g.on && (rider === player ? rider.sweepKey : want > 0.05) ? 1 : 0) - (g.sweep || 0)) * gainPerStep(0.045);
+  if (g.sweep < 0.002) g.sweep = 0;
+}
 
 let viewMode = 0;   // 0 chase, 1 first person (crosshair only), 2 first person with bike (see the first-person section)
 const ARM_FP_EXTEND = 1.6;   // how much farther back (world units) the first-person upper arm runs past the shoulder
@@ -2727,18 +2761,35 @@ function buildBike(palette) {
   const glider = new THREE.Group();
   glider.position.set(0, 1.1, 0.75);      // origin = where the rider grips the control bar; the wing is drawn at 2.8x (see updateGliderVisuals)
   glider.visible = false;
-  const wingRed = new THREE.MeshStandardMaterial({ color: 0xd62839, roughness: 0.7, side: THREE.DoubleSide });
-  const wingWhite = new THREE.MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.7, side: THREE.DoubleSide });
-  const wingTri = (a, b, c, mat) => {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([...a, ...b, ...c]), 3));
-    g.computeVertexNormals();
-    return new THREE.Mesh(g, mat);
-  };
   const W = (x, y, z) => [x, y, z - 0.55];   // wing points, relative to the grip
-  glider.add(wingTri(W(0, 0.7, 1.6), W(-2.8, 0.15, -1.4), W(0, 0.45, -0.9), wingRed));
-  glider.add(wingTri(W(0, 0.7, 1.6), W(0, 0.45, -0.9), W(2.8, 0.15, -1.4), wingRed));
-  glider.add(wingTri(W(0, 0.72, 1.5), W(-0.3, 0.5, -0.8), W(0.3, 0.5, -0.8), wingWhite));
+  // Each half of the wing is cut from cloth panels between battens. The tips fold back into a dart for the second stage (see setWingSweep)
+  const wingCols = (palette.wing || [0xd62839, 0xf4f1e8, 0xd62839]).map(c => new THREE.Color(c)), WING_N = 7;
+  const wingMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, side: THREE.DoubleSide, flatShading: true });
+  const wingGeo = new THREE.BufferGeometry(), wingPos = new Float32Array(WING_N * 2 * 6 * 3), wingCol = new Float32Array(WING_N * 2 * 6 * 3);
+  for (let h = 0, o = 0; h < 2; h++) for (let i = 0; i < WING_N; i++) {
+    const c = wingCols[i === 2 || i === 3 ? 1 : i > 4 ? 2 % wingCols.length : 0];
+    for (let k = 0; k < 6; k++, o += 3) { const m = i % 2 ? 0.93 : 1; wingCol[o] = c.r * m; wingCol[o + 1] = c.g * m; wingCol[o + 2] = c.b * m; }
+  }
+  wingGeo.setAttribute('position', new THREE.BufferAttribute(wingPos, 3)); wingGeo.setAttribute('color', new THREE.BufferAttribute(wingCol, 3));
+  const wingMesh = new THREE.Mesh(wingGeo, wingMat); wingMesh.castShadow = true; wingMesh.frustumCulled = false; glider.add(wingMesh);
+  const spars = [-1, 1].map(sd => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.01, 1, 6), matMetal); m.userData.sd = sd; glider.add(m); return m; });
+  const keel = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 2.6, 6), matMetal); keel.rotation.x = Math.PI / 2 - 0.09; keel.position.set(0, 0.56, -0.25); glider.add(keel);
+  let wingAt = -1;
+  const setWingSweep = k => {
+    if (Math.abs(k - wingAt) < 0.004) return; wingAt = k;
+    const nose = W(0, 0.7, 1.6), tail = W(0, 0.45, -0.95 - 0.25 * k), tip = W(2.8 - 1.35 * k, 0.15 + 0.12 * k, -1.4 - 1.0 * k);
+    const L = t => [tip[0] * t, nose[1] + (tip[1] - nose[1]) * t + 0.06 * Math.sin(t * Math.PI), nose[2] + (tip[2] - nose[2]) * t];
+    const T = (t, sag) => [tip[0] * t, tail[1] + (tip[1] - tail[1]) * t + 0.05 * Math.sin(t * Math.PI), tail[2] + (tip[2] - tail[2]) * t + sag * 0.32 * Math.sin(t * Math.PI) * (1 - k * 0.6)];
+    let o = 0; const put = (p, sd) => { wingPos[o++] = p[0] * sd; wingPos[o++] = p[1]; wingPos[o++] = p[2]; };
+    for (const sd of [-1, 1]) for (let i = 0; i < WING_N; i++) {
+      const t0 = i / WING_N, t1 = (i + 1) / WING_N, a0 = L(t0), a1 = L(t1), b0 = T(t0, 1), b1 = T(t1, 1);
+      if (sd > 0) { put(a0, sd); put(b0, sd); put(a1, sd); put(a1, sd); put(b0, sd); put(b1, sd); } else { put(a0, sd); put(a1, sd); put(b0, sd); put(a1, sd); put(b1, sd); put(b0, sd); }
+    }
+    wingGeo.attributes.position.needsUpdate = true; wingGeo.computeVertexNormals();
+    const d = new THREE.Vector3(tip[0], tip[1] - nose[1], tip[2] - nose[2]), len = d.length();
+    spars.forEach(m => { const sd = m.userData.sd; m.position.set(sd * tip[0] / 2, (nose[1] + tip[1]) / 2, (nose[2] + tip[2]) / 2); m.scale.set(1, len, 1); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(d.x * sd, d.y, d.z).normalize()); });
+  };
+  setWingSweep(0);
   const strut = (a, b) => {
     const dir = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     const len = dir.length();
@@ -2794,7 +2845,7 @@ function buildBike(palette) {
   beam.renderOrder = 5;
   lamp.add(beam);
 
-  return { group, chassis, frontWheel, rearWheel, frontFork, handlebar, rider, arms, patch: patchMesh, jerseyMat: matJersey, pantsMat: matPants, helmetMat: matHelmet, visorMat: matVisor, bodyMat: matBody, swingArms, exhaustTip, gunParts, flashes, flashMats, glider,
+  return { group, chassis, setWingSweep, frontWheel, rearWheel, frontFork, handlebar, rider, arms, patch: patchMesh, jerseyMat: matJersey, pantsMat: matPants, helmetMat: matHelmet, visorMat: matVisor, bodyMat: matBody, swingArms, exhaustTip, gunParts, flashes, flashMats, glider,
            lights: { lamp, lens: lensMat, tail: tailMat, beam: beamMat } };
 }
 
@@ -3440,6 +3491,7 @@ const RIDE_LIST = [6, 2, 1, 0, 4, 5, 3];        // title, menus, free ride and o
 const fileMusic = { hush: false, hushLevel: 1, busWas: -1, cur: null, old: [], idx: -1, failed: false, ride: 0, started: false, nowEl: null, paused: false, override: null, lastScripted: -1 };
 function scriptedTrack() {                      // the tune the story wants right now (mission 1 only), or null for the general playlist
   const ms = game.mission;
+  if (CAMP.track) { const t = CAMP.track(); if (t !== undefined) return t; }
   if (game.quit || !(ms && ms.m.clan)) return null;
   if (ms.done) return 1;                                                         // won
   const W = WAREHOUSE, boss = aiRiders.find(r => r.ai && r.ai.boss && !r.dead);
@@ -3678,7 +3730,7 @@ function placeRider(rider, x, z, yaw = 0) {
   if (rider.bail) endBail(rider, true);
   rider.state = createBikeState(x, z, yaw, rider.bike);
   applyBikeLook(rider);
-  rider.health = GUN.maxHealth; rider.dead = false; rider.gunCharge = [1, 1, 1]; rider.cruise = false; rider.glider.on = false; rider.gliderDeploy = 0; rider.ammo = []; rider.melee = { t: 0, total: 0, side: 0, hit: false }; rider.semiPrev = [false, false, false]; rider.semiRise = [false, false, false];   // a fresh bike is a healthy bike
+  rider.health = GUN.maxHealth; rider.dead = false; rider.gunCharge = [1, 1, 1]; rider.cruise = false; rider.glider.on = false; rider.glider.sweep = 0; if (rider.jet) { rider.jet.heat = rider.jet.fire = rider.jet.out = 0; } rider.gliderDeploy = 0; rider.ammo = []; rider.melee = { t: 0, total: 0, side: 0, hit: false }; rider.semiPrev = [false, false, false]; rider.semiRise = [false, false, false];   // a fresh bike is a healthy bike
   resetRiderTracks(rider); // a teleported bike must not draw a line from where it was
   const s = rider.state;
   syncBikeMeshes(rider, new THREE.Euler(s.pitch, s.yaw, s.roll, 'YXZ'), 0);
@@ -3713,6 +3765,7 @@ function onPlayerCrash() {
   crashBanner.querySelector('p').innerHTML = inMission ? '' : 'Press <b>R</b> to get back on the bike';
   crashBanner.style.display = 'block';
   playCrashSound();
+  if (inMission && CAMP.onPlayerDown && CAMP.onPlayerDown()) return;
   if (inMission) {                                            // there is no respawn in a mission: a beat to see it happen, then the game pauses on a menu
     const ms = game.mission;
     dbgLog('Player ' + (player.dead ? 'destroyed' : 'crashed') + ' - MISSION FAILED');
@@ -3860,6 +3913,7 @@ function setPaused(paused) {
 // A browser page cannot close its own tab, so "Quit" goes to the title screen instead
 function quitToMenu() {
   game.workshop = false;
+  if (CAMP.leave) CAMP.leave(true);
   if (game.mission && !game.mission.done) restoreFreeRideGuns();
   game.quit = true; game.mission = null; game.missionDone = false; game.missionFailed = false;
   setPaused(true);
@@ -3888,6 +3942,8 @@ const ACTIONS = [
   { id: 'gun3', label: 'Fire gun 3 (rear)', def: 'Digit3' },
   { id: 'gunLink', label: 'Link / unlink guns', def: 'KeyK' },
   { id: 'glider', label: 'Hang glider', def: 'Space' },
+  { id: 'jet', label: 'Sweep wings back / jet boosters (hold)', def: 'ShiftLeft' },
+  { id: 'target', label: 'Lock on / next target', def: 'KeyF' },
   { id: 'cruise', label: 'Cruise control (full throttle)', def: 'Backslash' },
   { id: 'healthbars', label: 'Enemy health bars', def: 'KeyH' },
   { id: 'view', label: 'First person view (switches between the two first person views)', def: 'KeyC' },
@@ -4383,6 +4439,7 @@ quitBtn.addEventListener('click', () => { quitBtn.blur(); quitToMenu(); });
 // Swaps the world: new height function, rebuilt ground, bike and AI riders put back on the ground
 function loadLevel(level) {
   currentLevel = level;
+  if (CAMP.onLevel) CAMP.onLevel(level);
   refreshWarehouse();
   skyUniforms.uCloudH.value = level.cloudHeight || CLOUD_HEIGHT;
   FOG_DENSITY = level.fogDensity || 0.00014;
@@ -4392,7 +4449,7 @@ function loadLevel(level) {
   resetPlayer();
   updateTerrain(player.state.pos.x, player.state.pos.z);
   resetWarehouse();
-  for (const rider of aiRiders) if (!rider.ai.hostile) respawnAiRider(rider);
+  for (const rider of aiRiders) if (isFreeRider(rider)) respawnAiRider(rider);
 }
 
 
@@ -4745,6 +4802,7 @@ function updateRoadLights() {
 }
 // Pushes a bike out of the trees, rocks and sheds beside the road
 function collideObstacles(s) {
+  if (CAMP.collide) CAMP.collide(s);
   if (!WAREHOUSE.active) return;
   collideGiantTree(s);
   const x = s.pos.x, z = s.pos.z;
@@ -4778,6 +4836,7 @@ function collideGiantTree(s) {
   }
 }
 function obstacleAt(x, y, z, m) {
+  if (CAMP.solidAt && CAMP.solidAt(x, y, z, m)) return true;
   if (!WAREHOUSE.active) return false;
   for (const o of ROAD_OBS) {
     if (y < o.y0 - m || y > o.y1 + m) continue;
@@ -4820,8 +4879,8 @@ function warehouseBoxAt(x, y, z, m) {
 }
 
 function warehouseSegmentHit(x0, y0, z0, x1, y1, z1) {
-  if (!WAREHOUSE.active) return 2;
-  let best = 2;
+  let best = CAMP.segHit ? CAMP.segHit(x0, y0, z0, x1, y1, z1) : 2;
+  if (!WAREHOUSE.active) return best;
   for (const W of WAREHOUSES) best = Math.min(best, warehouseSegmentHitOne(W, x0, y0, z0, x1, y1, z1));
   return best;
 }
@@ -5033,13 +5092,14 @@ let selectedLevel = LEVELS[1];
 (() => { const saved = LEVELS.find(l => l.id === loadSetting('level', 'big')); if (saved && !saved.locked) selectedLevel = saved; })();
 
 function playLevel(level, keepLook) {
+  if (CAMP.leave) CAMP.leave();                                           // whatever the last story mission left standing is cleared away
   defaultCamera(); setModeFov('free', 50);
   game.mission = null; spawnOverride = null;
   if (!keepLook) setBikeColor(player.model, 'orange');
   selectedLevel = level;
   saveSetting('level', level.id);
   if (currentLevel !== level) loadLevel(level);
-  else { resetPlayer(); resetWarehouse(); for (const rider of aiRiders) if (!rider.ai.hostile) respawnAiRider(rider); }
+  else { resetPlayer(); resetWarehouse(); for (const rider of aiRiders) if (isFreeRider(rider)) respawnAiRider(rider); }
   camera.clearViewOffset();
   applyFov();                       // the title's film-style lens goes back to the player's field of view
   setPaused(false);
@@ -5069,6 +5129,7 @@ function startJustRide(level) {
   aiSlider.dispatchEvent(new Event('input'));
   playLevel(level, true);
   setBikeColor(player.model, pickRandom(BIKE_COLORS).id);
+  if (CAMP.fitJets) CAMP.fitJets(player, 2);                 // free ride comes with a pair of Fuse's jets
 }
 
 // A top-down, shaded map of a level for its tile (drawn once, from the level's real height function)
@@ -5203,13 +5264,14 @@ function buildMissionTiles() {
 function startMission(m) {
   defaultCamera();
   playLevel(LEVELS.find(l => l.id === m.level), true);
-  setModeFov(m.clan ? 'm1' : 'mission', 40);                            // missions start on the narrower lens
+  setModeFov(m.clan ? 'm1' : 'mission', m.fov || 40);                            // missions start on the narrower lens
   game.mission = { m, steps: 0, done: false };
   while (fxRings.length) { const f = fxRings.pop(); const o = f.flash || f.mesh; scene.remove(o); }   // leftover crash effects from a previous run
   if (m.summit) { spawnOverride = findSummit(); resetPlayer(); }      // mission 2 starts on top of the mountain
   resetMissionGuns();
   dbgLines.length = 0; renderDbg(); dbgLog('Mission started');
-  setDayTime(15 / 24); applySky(); syncTimeControls();      // missions start at 3 PM
+  setDayTime(m.time || 15 / 24); applySky(); syncTimeControls();      // missions start at 3 PM unless the story says otherwise
+  if (CAMP.begin) CAMP.begin(game.mission);
   document.body.classList.toggle('hide-tuning', !game.debug);
 }
 function formatMissionTime(steps) {
@@ -5239,7 +5301,7 @@ function playSuccessSound() {
   src.connect(bp); bp.connect(ng); ng.connect(out); src.start(t);
 }
 function missionSuccess() {
-  const ms = game.mission; ms.done = true; dbgLog('MISSION SUCCESS');
+  const ms = game.mission; ms.done = true; if (CAMP.onSuccess) CAMP.onSuccess(ms); dbgLog('MISSION SUCCESS');
   const mi = MISSIONS.indexOf(ms.m);
   if (ms.m.noGlider) profile.glider = true;
   if (ms.m.clan) profile.mg = true;                                            // the Commander's machine guns stay on your bike                                     // the hang glider is yours from now on
@@ -5414,6 +5476,7 @@ function doAction(action) {
     setPanel('left', false);
     setPanel('right', false);
   }
+  if (CAMP.action && CAMP.action(action)) return;
   if (action === 'reset') { if (!(game.mission && !game.debug && !game.mission.done)) resetPlayer(); }      // no respawning in the middle of a mission
   else if (action === 'mute') { audio.muted = !audio.muted; applyVolumes(); }
   else if (action === 'rings') setTerrainDebugTint(!terrainDebugTint);
@@ -5421,6 +5484,7 @@ function doAction(action) {
   else if (action === 'lights') player.lights = !player.lights;
   else if (action === 'healthbars') game.enemyBars = !game.enemyBars;
   else if (action === 'glider') toggleGlider(player);
+  else if (action === 'target') { if (CAMP.nextTarget) CAMP.nextTarget(); }
   else if (action === 'gunLink') setGunLink(!player.gunLink);
   else if (action === 'cruise') player.cruise = !player.cruise;
   else if (action === 'view') setViewMode(viewMode === 1 ? 2 : 1);   // chase -> first person, then between the two first person views
@@ -5640,7 +5704,7 @@ function getKeyboardControls() {
     gas: gasAmt > 0.02,
     brake: brakeAmt > 0.02,
     gasAmt, brakeAmt,
-    kGas: keys[bindings.gas] ? 1 : 0, kBrake: keys[bindings.brake] ? 1 : 0,        // the keyboard's own gas / brake (the glider's tilt keys; the pad's triggers are kept free for a future propeller)
+    kGas: keys[bindings.gas] ? 1 : 0, kBrake: keys[bindings.brake] ? 1 : 0,        // the keyboard's own gas / brake (the glider's tilt keys; the pad's right trigger is the jet throttle in the air)
     rearBrake: Math.max(keys[bindings.rearBrake] ? 1 : 0, live ? padVal('rearBrake') : 0),
     steer: clamp(kb + stickSteer, -1, 1),
     bodyLean: ((live || tl) && !player.glider.on) ? clamp(stickY, -1, 1) : 0,   // left stick back / forward: the rider leans his body back / forward a little in the air (and tilts the bike a little, see applyPitchControls)
@@ -5648,6 +5712,7 @@ function getKeyboardControls() {
     analog: ((inputIsPad && live) || (tl && touchCtl.steering)) && kb === 0,          // a stick: the bars and the lean follow it at once
     pitchUp: heldAct('wheelie'),
     pitchDown: heldAct('nose'),
+    jet: Math.max(heldAct('jet') ? 1 : 0, tl && touchCtl.jet ? 1 : 0, player.glider.on && player.jets ? Math.max(live ? padVal('gas') : 0, tl ? touchCtl.gas : 0) : 0),   // under the wing the pad's right trigger and the touch lever are the jets' throttle
     fire: (heldAct('fire') || (tl && touchCtl.fire)) && !game.paused,
     gun1: heldAct('gun1') && !game.paused,
     gun2: heldAct('gun2') && !game.paused,
@@ -6235,13 +6300,14 @@ function stepGlide(rider, controls) {
   // speed for height; tilt forward and you swing down and pick speed up. Nothing is faked: speed and height just trade.
   const dive = (controls.pitchDown ? 1 : (controls.kGas !== undefined ? controls.kGas : (controls.gas ? 1 : 0))) - (controls.pitchUp ? 1 : (controls.kBrake !== undefined ? controls.kBrake : (controls.brake ? 1 : 0))) + (controls.glideTilt || 0);   // W / S (or the pitch keys) and the left stick tilt the wing; the stick as far as it is pushed
   g.alpha += ((dive < 0 ? GLIDER.flareAlpha * Math.min(1, -dive) : dive > 0 ? GLIDER.diveAlpha * Math.min(1, dive) : 0) - g.alpha) * gainPerStep(0.05);   // wing angle relative to the airflow
-  const v = g.speed, vt = GLIDER.trimSpeed;
+  const sw = g.sweep || 0, push = rider.jet ? rider.jet.fire * JET.thrust * (rider.jet.power || 1) : 0;
+  const v = g.speed, vt = GLIDER.trimSpeed * (1 + GLIDER.sweepTrim * sw), ratio = GLIDER.glideRatio + (GLIDER.sweepRatio - GLIDER.glideRatio) * sw;
   const stall = v < 36 ? Math.max(0.2, (v - 20) / 16) : 1;                          // too slow and the wing stops lifting
   const liftRatio = Math.max(0, (v / vt) * (v / vt) * (1 + GLIDER.alphaLift * g.alpha) * stall);   // 1 = just enough lift to hold the path
-  const drag = GLIDER.gravity / GLIDER.glideRatio * (v / vt) * (v / vt) * (1 + 3 * g.alpha * g.alpha);
+  const drag = GLIDER.gravity / ratio * (v / vt) * (v / vt) * (1 + 3 * g.alpha * g.alpha);
   g.gamma += (GLIDER.gravity * (liftRatio - Math.cos(g.gamma)) / v - GLIDER.pathDamping * (g.gamma + Math.atan(1 / GLIDER.glideRatio))) * dt;
   g.gamma = clamp(g.gamma, -1.05, 0.9);
-  g.speed = clamp(v + (-GLIDER.gravity * Math.sin(g.gamma) - drag) * dt, 15, 160);
+  g.speed = clamp(v + (push - GLIDER.gravity * Math.sin(g.gamma) - drag) * dt, 15, 160 + GLIDER.sweepTop * sw);
 
   // Ridge lift: air blown up a slope that faces the wind (lets you soar along a ridge)
   let lift = 0;
@@ -6257,7 +6323,7 @@ function stepGlide(rider, controls) {
   g.vy = g.speed * Math.sin(g.gamma) + lift + g.assist;     // world climb rate: the path plus the rising air
 
   g.bank += (controls.steer * GLIDER.maxBank - g.bank) * gainPerStep(controls.analog ? 0.12 : 0.04);   // a stick banks the wing quickly
-  s.yaw += g.bank * GLIDER.turnRate * dt;
+  s.yaw += g.bank * GLIDER.turnRate * (1 - (1 - GLIDER.sweepTurn) * sw) * (rider.glideTurn || 1) * dt;
   s.steerAngle *= decayPerStep(0.9);
 
   const sy = Math.sin(s.yaw), cy = Math.cos(s.yaw);
@@ -6308,6 +6374,7 @@ function updateGliderVisuals(dt) {
     rider.gliderDeploy += (goal - rider.gliderDeploy) * Math.min(1, dt * 9);
     if (Math.abs(goal - rider.gliderDeploy) < 0.01) rider.gliderDeploy = goal;
     m.glider.visible = rider.gliderDeploy > 0.02;
+    if (m.setWingSweep && m.glider.visible) m.setWingSweep(smoothstep01(rider.glider.sweep || 0));
     const sc = Math.max(0.02, rider.gliderDeploy);
     m.glider.scale.set(sc * GLIDER.drawScale, sc * GLIDER.drawScale, sc * GLIDER.drawScale);
   }
@@ -6339,6 +6406,10 @@ function stepRiderInner(rider, controls) {
 
   applySteeringAndLean(state, controls, forwardSpeed);
   applyPitchControls(state, controls);
+  if (rider.jet && rider.jet.fire > 0.02) {                                          // jets on the ground (or in a jump): a hard shove from behind, fading out as you near their top speed
+    const room = clamp((JET.groundTop - forwardSpeed * bulletWorldScale) / 40, 0, 1);
+    state.vel.addScaledVector(forward, perStep(JET.thrust * JET.groundShare * rider.jet.fire * (rider.jet.power || 1) * room / bulletWorldScale / 60));
+  }
   integrateMotion(state);
   collideWarehouse(state);
   collideObstacles(state);
@@ -6391,6 +6462,9 @@ function stepPlayer() {
     camOrbit.yaw = ((camOrbit.yaw - pad.rx * 2.6 * FIXED_STEP + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
     camOrbit.pitch = clamp(camOrbit.pitch + pad.ry * 1.4 * FIXED_STEP, -0.5, 1.1);
   }
+  player.sweepKey = (controls.jet || 0) > 0.05;
+  stepJets(player, controls.jet || 0);
+  if (CAMP.beforePlayer) CAMP.beforePlayer(controls);
   const result = stepRider(player, controls);
   if (!result) return;
   updateGForce(result.forward);
@@ -7322,7 +7396,7 @@ function removeRiderAt(i) {
 
 // Removes one ordinary (slider-controlled) rider; the ambush riders are not part of the slider's count
 function removeAiRider() {
-  for (let i = aiRiders.length - 1; i >= 0; i--) if (!aiRiders[i].ai.hostile) { removeRiderAt(i); return; }
+  for (let i = aiRiders.length - 1; i >= 0; i--) if (isFreeRider(aiRiders[i])) { removeRiderAt(i); return; }
 }
 
 // The ambush squad: they start inside the warehouse, ride out of the door and hunt the player. Half carry gun 1, half gun 2.
@@ -7399,7 +7473,7 @@ const _hAim = new THREE.Vector3();
 // Called by the slider: adds or removes riders until there are `count`
 function setAiRiderCount(count) {
   count = clamp(count, 0, AI_CONFIG.maxRiders);
-  let n = aiRiders.filter(r => !r.ai.hostile).length;
+  let n = aiRiders.filter(isFreeRider).length;
   while (n < count) { addAiRider(); n++; }
   while (n > count) { removeAiRider(); n--; }
 }
@@ -7533,6 +7607,7 @@ function pickFleeTarget(rider, turnAway) {
   }
   pickFleeWaypoint(rider, turnAway, g2.x, g2.z - g2.hz - 40);
 }
+const isFreeRider = r => !r.ai.hostile && !r.ai.camp;            // an ordinary rider (not the clan, not someone the campaign brought)
 const isFleeing = ai => ai.mode === 'flee' || ai.mode === 'run';
 
 // The Cat Slash Commander: a 3.5x bigger rider on a 125cc with three times the health
@@ -7590,7 +7665,7 @@ function startBossGlide(rider) {
   rider.glider.on = false; toggleGlider(rider);
   rider.glider.assist = 50;                                 // a good boost on launch, so he has some height to sail away on
   if (ms) ms.glideOk = true;
-  speakLine("That's it, I'm outta here!");
+  speakLine("That's it, I'm outta here!", undefined, undefined, 'commander');
   if (ms && ms.m.clan) { ms.autoGlideBoss = rider; ms.autoGlideDone = false; }               // your own glider opens by itself once you face him (see stepAutoGlide)
 }
 // Where the gliding boss steers: away from you, but never into rising ground
@@ -7677,15 +7752,15 @@ function stepBossGlide(rider) {
 // (trunks, rocks) are tested as circles and walls, columns and crates as real boxes, so doorways stay usable.
 const OBS_GRID = { cell: 160, map: null, key: '' };
 function obsGrid() {
-  const key = ROAD_OBS.length + ':' + WAREHOUSES.map(W => W.boxes.length).join(',');
+  const key = (WAREHOUSE.active ? 1 : 0) + ':' + CAMP.obsVersion + ':' + ROAD_OBS.length + ':' + WAREHOUSES.map(W => W.boxes.length).join(',');
   if (OBS_GRID.map && OBS_GRID.key === key) return OBS_GRID.map;
   const map = new Map(), g = OBS_GRID.cell;
   const put = (o, x0, x1, z0, z1) => { for (let gx = Math.floor(x0 / g); gx <= Math.floor(x1 / g); gx++) for (let gz = Math.floor(z0 / g); gz <= Math.floor(z1 / g); gz++) { const k = gx + ',' + gz; let a = map.get(k); if (!a) map.set(k, a = []); a.push(o); } };
-  ROAD_OBS.forEach(o => {
+  (WAREHOUSE.active ? ROAD_OBS : []).concat(CAMP.obstacles).forEach(o => {
     if (o.r) put({ round: true, x: o.x, z: o.z, r: o.r, y0: o.y0, y1: o.y1 }, o.x - o.r, o.x + o.r, o.z - o.r, o.z + o.r);
     else put({ x0: o.x0, x1: o.x1, z0: o.z0, z1: o.z1, y0: o.y0, y1: o.y1 }, o.x0, o.x1, o.z0, o.z1);
   });
-  WAREHOUSES.forEach(W => W.boxes.forEach(bx => put(bx, bx.x0, bx.x1, bx.z0, bx.z1)));
+  if (WAREHOUSE.active) WAREHOUSES.forEach(W => W.boxes.forEach(bx => put(bx, bx.x0, bx.x1, bx.z0, bx.z1)));
   OBS_GRID.map = map; OBS_GRID.key = key;
   return map;
 }
@@ -7955,6 +8030,7 @@ function updateAiRider(rider) {
   const s = rider.state;
   const ai = rider.ai;
 
+  if (ai.camp && CAMP.stepRider && !ai.bossFall) { CAMP.stepRider(rider); return; }      // campaign riders have their own brains (campaign/engine.js)
   if (ai.bossFall) { stepBossFall(rider); return; }                       // the Commander shot down in the air: falling, then the big crash
   // Lying in the dirt after a wipeout, then back on the bike
   if (s.crashed) {
@@ -8079,6 +8155,7 @@ function spawnBullet(rider, gi, lag = 0, rear = false) {
   const sp = rider.spread || GUN.spread;
   const a = (hashUnit(id * 1.37) - 0.5) * 2 * sp, b = (hashUnit(id * 2.91 + 5) - 0.5) * 2 * sp;
   if (rider.aimDir) _gunV.set(rider.aimDir.x + a, rider.aimDir.y + b, rider.aimDir.z).normalize();      // enemy riders aim at where you will be
+  else if (rider.lockDir && gi !== 2 && !rear) _gunV.set(rider.lockDir.x + a, rider.lockDir.y + b, rider.lockDir.z).normalize();   // a locked target near the sights: the guns converge on it
   else _gunV.set(a, b, gi === 2 || rear ? -1 : 1).normalize().applyEuler(_gunEuler);
   const k = bulletWorldScale;
   let cal = rider.gunCal[gi] || CALIBERS.w762;
@@ -8216,7 +8293,7 @@ function stepAiMelee(rider) {
 }
 function meleeHit(rider, side) {
   const s = rider.state, sinY = Math.sin(s.yaw), cosY = Math.cos(s.yaw);
-  const targets = rider === player ? aiRiders : [player].concat(aiRiders.filter(r => r !== rider));
+  const targets = rider === player ? aiRiders.filter(r => !r.ai.ally) : [player].concat(aiRiders.filter(r => r !== rider));
   for (const r of targets) {
     if (!r.state || r.state.crashed || r.health <= 0) continue;
     const bs = r.bossScale || 1, dx = r.state.pos.x - s.pos.x, dz = r.state.pos.z - s.pos.z, dy = r.state.pos.y - s.pos.y;
@@ -8231,7 +8308,7 @@ function meleeHit(rider, side) {
 
 // Enemy gunfire is heard from a distance: every third round makes a sound, quieter the farther away it is
 function enemyGunSound(rider, gi = 0) {
-  if (!rider.ai || !rider.ai.hostile) return;
+  if (!rider.ai || !(rider.ai.hostile || rider.ai.ally)) return;
   rider.sfx = ((rider.sfx || 0) + 1) % 3;
   if (rider.sfx) return;
   const p = player.state.pos, s = rider.state.pos;
@@ -8295,14 +8372,15 @@ function playWreckBoom(x, y, z) {
 function damageRider(rider, shooter, amount, hx, hy, hz) {
   if (rider.health <= 0) return;
   if (BOT.god && rider === player) return;
+  if (CAMP.damage) { amount = CAMP.damage(rider, shooter, amount); if (!(amount > 0)) return; }       // armor, scripted moments, who is shielded
   rider.health = Math.max(0, rider.health - amount);
   if (rider === player) botEvent('hit', 'player took ' + amount.toFixed(1) + ', health ' + Math.round(rider.health));
   if (rider.auraShell) rider.auraHit = 3.0;
   if (shooter === player) rider.barUntil = performance.now() + GUN.barVisibleSec * 1000;   // bars of riders you shoot switch on by themselves
   spawnPuffs(hx, hy, hz, 4, 'spark');
   if (shooter === player && rider !== player) playHitPing(rider.health <= 0);
-  if (rider.ai && rider.ai.boss && rider.health > 0 && rider.health < rider.maxHealth / 2 && rider.ai.mode !== 'run' && !rider.ai.noRun) { rider.ai.mode = 'run'; rider.ai.fleeAt = 0; rider.ai.runTimer = stepsFor(3600); dbgLog('Boss under 50% health - runs for 60 s'); speakLine("Don't let him get away!"); }   // badly hurt: he runs
-  if (rider.ai && rider.ai.boss && rider.health > 0 && rider.health <= rider.maxHealth * 0.25 && !rider.ai.glided) startBossGlide(rider);   // nearly dead: he bolts, on a hang glider
+  if (rider.ai && rider.ai.boss && !rider.ai.camp && rider.health > 0 && rider.health < rider.maxHealth / 2 && rider.ai.mode !== 'run' && !rider.ai.noRun) { rider.ai.mode = 'run'; rider.ai.fleeAt = 0; rider.ai.runTimer = stepsFor(3600); dbgLog('Boss under 50% health - runs for 60 s'); speakLine("Don't let him get away!"); }   // badly hurt: he runs
+  if (rider.ai && rider.ai.boss && !rider.ai.camp && rider.health > 0 && rider.health <= rider.maxHealth * 0.25 && !rider.ai.glided) startBossGlide(rider);   // nearly dead: he bolts, on a hang glider
   if (rider.health <= 0) {
     rider.dead = true;
     if (rider.ai && rider.ai.hostile) dbgLog((rider.ai.boss ? 'BOSS' : rider.ai.chaser ? 'Chaser' : 'Squad rider') + ' killed (' + aiRiders.filter(r => r.ai && r.ai.hostile && r !== rider && !r.dead && !r.state.crashed).length + ' hostile left)');
@@ -8354,7 +8432,7 @@ function stepBullets() {
     const R0 = GUN.hitRadius;
     for (let r = -1; r < aiRiders.length; r++) {
       const rider = r < 0 ? player : aiRiders[r];
-      if (rider === owner || !rider.state || rider.state.crashed) continue;
+      if (rider === owner || !rider.state || rider.state.crashed || (CAMP.sameTeam && CAMP.sameTeam(owner, rider))) continue;
       const p = rider.state.pos, bs = rider.bossScale || 1, R = R0 * bs;
       const cx = p.x - x0, cy = p.y + 0.9 * bs - y0, cz = p.z - z0;
       let t = segLen2 > 0 ? (cx * dx + cy * dy + cz * dz) / segLen2 : 0;
@@ -8363,7 +8441,9 @@ function stepBullets() {
       if (ex * ex + ey * ey + ez * ez <= R * R && t < tRider) { tRider = t; hitRider = rider; }
     }
 
-    if (hitRider && tRider <= tGround) {
+    const tThing = CAMP.bulletHit ? CAMP.bulletHit(i, x0, y0, z0, dx, dy, dz, Math.min(tGround, tRider)) : 2;      // trucks, tanks, towers: anything that can be shot to bits
+    if (tThing <= 1) removeBullet(i);
+    else if (hitRider && tRider <= tGround) {
       damageRider(hitRider, owner, b.caliber[i].damage, x0 + dx * tRider, y0 + dy * tRider, z0 + dz * tRider);
       removeBullet(i);
     } else if (tGround <= 1) {
@@ -8794,6 +8874,7 @@ function stepSimulation() {
   stepPlayer();
   stepWarehouse();
   stepPickups();
+  if (CAMP.step) CAMP.step();
   for (const rider of aiRiders) updateAiRider(rider);
   for (let i = aiRiders.length - 1; i >= 0; i--) if (aiRiders[i].ai.remove) removeRiderAt(i);   // wrecked ambush riders are cleared away, never respawned
   stepBullets();
@@ -9151,7 +9232,8 @@ function showCaption(text, ms) {
   clearTimeout(captionTimer); captionTimer = setTimeout(hideCaption, ms);
 }
 function hideCaption() { clearTimeout(captionTimer); if (captionEl) captionEl.style.opacity = 0; }
-function speakLine(text, spoken, then) {
+function speakLine(text, spoken, then, who) {
+  if (CAMP.radio) { CAMP.radio(who || 'rosie', text, { spoken, then }); return; }      // the CB radio in campaign/engine.js plays every spoken line in the game
   dbgLog('NARRATOR: "' + text + '"');
   showCaption(text, 4500);
   let done = false;
@@ -9230,7 +9312,7 @@ function animate(now = performance.now()) {
 function frameBody(frameTime, realSeconds, now, draw) {
   if (game.paused) accumulator = 0;     // frozen: no time builds up, so there is no catch-up burst on resume
   else { accumulator += frameTime; advanceSky(frameTime); }
-  if (game.quit && game.paused) { sky.clock += frameTime; if (!game.workshop) updateTitleCamera(now); }    // the title: clouds drift and the camera roams
+  if (game.quit && game.paused) { sky.clock += frameTime; if (!game.workshop) (CAMP.titleCamera || updateTitleCamera)(now); }    // the title: clouds drift and the camera roams
   updateFpsMeter(realSeconds);
   pollPad(); padMenuTick(frameTime);
 
@@ -9239,6 +9321,7 @@ function frameBody(frameTime, realSeconds, now, draw) {
     accumulator -= FIXED_STEP;
   }
 
+  if (CAMP.frame) CAMP.frame(frameTime, now);
   updateHud(hudInfo.forwardSpeed, hudInfo.gas);
   updateAiSound();
   updateBikeLights();
@@ -9310,7 +9393,7 @@ function botControls() {
   const c = BOT.auto ? botAutoControls() : BOT.controls, g = c.gas ? 1 : 0, b = c.brake ? 1 : 0;
   return { gas: !!c.gas, brake: !!c.brake, gasAmt: c.gasAmt != null ? c.gasAmt : g, brakeAmt: c.brakeAmt != null ? c.brakeAmt : b, kGas: g, kBrake: b, rearBrake: c.rearBrake || 0,
     steer: clamp(c.steer || 0, -1, 1), bodyLean: c.bodyLean || 0, glideTilt: c.glideTilt || 0, analog: true, pitchUp: !!c.pitchUp, pitchDown: !!c.pitchDown,
-    fire: !!c.fire, gun1: !!c.gun1, gun2: !!c.gun2, gun3: !!c.gun3 };
+    jet: c.jet || 0, fire: !!c.fire, gun1: !!c.gun1, gun2: !!c.gun2, gun3: !!c.gun3 };
 }
 if (/[?&]bot=1/.test(location.search) || window.__BOT) {
   BOT.on = true;
