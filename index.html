@@ -1,4 +1,4 @@
-<!-- MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.5.0.html | Version 4.5.0 | Built 2026-12-06 11:15 EST (America/New_York) | Author: James Bjarne Kilgus | needs Dirtbike3D_v4.5.0.js, plus the music and sound folders, next to it -->
+<!-- MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.5.2.html | Version 4.5.2 | Built 2026-12-22 16:00 EST (America/New_York) | Author: James Bjarne Kilgus | needs Dirtbike3D_v4.5.2.js, plus the music and sound folders, next to it -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -497,6 +497,114 @@
       #ms-start { right: calc(env(safe-area-inset-right, 0px) + 8px); bottom: 8px; width: min(260px, 40vw); height: 58px; font-size: 28px; }
       #title-foot { bottom: 6px; font-size: 11px; left: calc(env(safe-area-inset-left, 0px) + 14px); right: calc(env(safe-area-inset-right, 0px) + 14px); }
     }
+      /* ============ Campaign: 1970s backroads restyle (sun-faded paper, rust, mustard, CB radio) ============ */
+    :root { --cream: #f1e3c2; --paper: #e9d8b0; --rust: #c4501e; --rust2: #e06a2c; --mustard: #e0a526; --brown: #3b2414; --ink: #1d120b; --teal: #4f8a83; }
+    .overlay { background: rgba(29, 18, 11, 0.55); }
+    .menu-card { background: rgba(33, 21, 13, 0.94); border: 0; border-radius: 4px; box-shadow: 0 0 0 2px var(--mustard), 0 0 0 6px rgba(33,21,13,0.94), 0 0 0 8px var(--rust), 0 20px 50px rgba(0,0,0,0.6); font-family: Rockwell, 'Roboto Slab', 'Courier New', Georgia, serif; color: var(--cream); }
+    .menu-card h2 { color: var(--mustard); font-family: Rockwell, 'Roboto Slab', Georgia, serif; letter-spacing: 4px; text-shadow: 2px 2px 0 var(--rust); }
+    .menu-card p { color: #d9c7a0; }
+    .menu-card button { background: var(--rust); border-radius: 2px; font-family: Rockwell, 'Roboto Slab', Georgia, serif; letter-spacing: 2px; box-shadow: inset 0 -3px 0 rgba(0,0,0,0.25); }
+    .menu-card button:hover { background: var(--rust2); }
+    .menu-card button.secondary { background: rgba(241, 227, 194, 0.12); }
+    #mission-fail-why { font-size: 15px; color: var(--cream); margin: 8px 0 6px; }
+    .receipt { margin: 6px auto 12px; padding: 10px 14px 12px; background: var(--paper); color: var(--ink); font: 700 15px 'Courier New', monospace; text-align: left; box-shadow: 0 6px 16px rgba(0,0,0,0.4);
+      clip-path: polygon(0 0, 100% 0, 100% calc(100% - 6px), 95% 100%, 90% calc(100% - 6px), 85% 100%, 80% calc(100% - 6px), 75% 100%, 70% calc(100% - 6px), 65% 100%, 60% calc(100% - 6px), 55% 100%, 50% calc(100% - 6px), 45% 100%, 40% calc(100% - 6px), 35% 100%, 30% calc(100% - 6px), 25% 100%, 20% calc(100% - 6px), 15% 100%, 10% calc(100% - 6px), 5% 100%, 0 calc(100% - 6px)); }
+    .db-row { display: flex; justify-content: space-between; gap: 14px; padding: 3px 0; border-bottom: 1px dashed rgba(29,18,11,0.35); }
+    .db-row b { color: #8a2b1a; }
+
+    /* title: golden hour instead of neon */
+    #title-screen .t-tint { background: linear-gradient(180deg, #3a1d0e 0%, #c46a2a 55%, #f0b648 120%); opacity: 0.78; }
+    #title-screen .t-shade { background: linear-gradient(180deg, rgba(20,10,4,0.75) 0, rgba(20,10,4,0.3) 24%, rgba(20,10,4,0) 40%, rgba(20,10,4,0) 70%, rgba(20,10,4,0.72) 100%), radial-gradient(ellipse at center, rgba(0,0,0,0) 50%, rgba(0,0,0,0.6) 100%); }
+    #title-screen .t-scan { background: repeating-linear-gradient(180deg, rgba(0,0,0,0.07) 0 1px, rgba(0,0,0,0) 1px 3px); }
+    #title-screen::after { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0.16; background-image: radial-gradient(rgba(255,240,210,0.9) 0.5px, transparent 0.6px); background-size: 3px 3px; animation: grain 0.5s steps(3) infinite; }
+    #title-screen::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 7vh; background: #000; box-shadow: 0 93vh 0 0 #000; pointer-events: none; z-index: 0; }
+    @keyframes grain { 33% { transform: translate(1px, -1px); } 66% { transform: translate(-1px, 1px); } }
+    body.in-title canvas.game-canvas { filter: sepia(0.55) contrast(1.15) brightness(1.05) saturate(1.2); }
+    #title-logo { filter: drop-shadow(0 0 10px rgba(255, 170, 60, 0.55)) drop-shadow(0 4px 0 rgba(30, 12, 4, 0.6)); }
+    .tbtn { font-family: Rockwell, 'Roboto Slab', Georgia, serif; font-style: normal; font-weight: 800; letter-spacing: 3px; text-transform: uppercase; color: var(--cream); background: rgba(33, 21, 13, 0.9); clip-path: none; border-radius: 3px; }
+    .tbtn::before { box-shadow: inset 0 0 0 2px var(--mustard); clip-path: none; border-radius: 3px; }
+    .tbtn.big { font-size: 23px; }
+    .tbtn.active, .tbtn:hover { background: var(--rust); color: #fff4dc; transform: translateX(0) scale(1.03); }
+    .tbtn.active::after { content: '\25B6'; position: absolute; left: -34px; top: 50%; transform: translateY(-50%); color: var(--mustard); font-size: 20px; text-shadow: 0 0 8px rgba(224,165,38,0.8); }
+    .tbtn.active::before, .tbtn:hover::before { box-shadow: inset 0 0 0 2px #fff4dc; }
+    #title-foot { font-family: Rockwell, 'Roboto Slab', Georgia, serif; font-style: normal; color: var(--cream); }
+    #title-foot b { color: var(--mustard); }
+    #title-fade { background: #1d120b; }
+
+    /* the workshop is Rosie's garage: clipboard paper and a chalkboard */
+    #mission-setup { color: var(--ink); font-family: Rockwell, 'Roboto Slab', Georgia, serif; }
+    #ms-panel { background: linear-gradient(180deg, #efe0bb, #e3cf9f); box-shadow: inset 0 0 0 2px rgba(59,36,20,0.6), 0 10px 30px rgba(0,0,0,0.55); clip-path: none; border-radius: 3px; border-top: 26px solid #6b4a2c; }
+    #ms-panel::before { content: ''; position: absolute; top: -20px; left: 50%; width: 90px; margin-left: -45px; height: 14px; border-radius: 4px; background: linear-gradient(#c9ccd1, #8a8f94); box-shadow: 0 2px 0 rgba(0,0,0,0.4); }
+    #ms-panel h1 { color: #8a2b1a; font: 800 26px Rockwell, 'Roboto Slab', Georgia, serif; text-shadow: none; letter-spacing: 3px; }
+    #ms-panel h3 { color: var(--brown); font: 800 12px Rockwell, 'Roboto Slab', Georgia, serif; letter-spacing: 3px; border-bottom: 1px solid rgba(59,36,20,0.35); display: flex; justify-content: space-between; align-items: center; }
+    .ms-row, .ms-name { font: 700 14px 'Courier New', monospace; color: var(--ink); font-style: normal; }
+    .ms-row .ms-val { color: #8a2b1a; }
+    .ms-row input[type=checkbox] { accent-color: var(--rust); }
+    .ms-bike canvas, #ms-mission canvas { box-shadow: inset 0 0 0 2px var(--brown); background: #2a1a10; filter: sepia(0.5); }
+    .ms-arrow { background: var(--rust); color: var(--cream); clip-path: none; border-radius: 2px; }
+    .ms-swatch.sel, .ms-logo.sel { box-shadow: inset 0 0 0 3px #fff, 0 0 0 2px var(--rust); }
+    .ms-logo { background: #3b2414; box-shadow: inset 0 0 0 2px rgba(59,36,20,0.5); }
+    #ms-mission, #ms-name-box, #ms-back { background: rgba(33, 21, 13, 0.92); box-shadow: inset 0 0 0 2px var(--mustard); color: var(--cream); border-radius: 3px; }
+    #ms-mission .ms-mname { font: 800 17px Rockwell, 'Roboto Slab', Georgia, serif; color: var(--cream); font-style: normal; }
+    #ms-mission .ms-mblurb { font: 700 12px 'Courier New', monospace; color: var(--mustard); font-style: normal; }
+    #ms-name-box label { color: var(--mustard); font-style: normal; font-family: Rockwell, Georgia, serif; }
+    #ms-name, #ms-player { background: #2a1a10; box-shadow: inset 0 0 0 2px var(--rust); font-style: normal; font-family: 'Courier New', monospace; }
+    #ms-player option { background: #2a1a10; }
+    #ms-name-hint { color: var(--mustard); font-style: normal; font-family: 'Courier New', monospace; }
+    #ms-back { font: 800 14px Rockwell, Georgia, serif; letter-spacing: 2px; }
+    #ms-back:hover { background: var(--mustard); color: var(--ink); }
+    #ms-start { font: 800 36px Rockwell, 'Roboto Slab', Georgia, serif; letter-spacing: 6px; color: #fff4dc; background: var(--rust); clip-path: none; border-radius: 4px; box-shadow: 0 0 0 3px var(--mustard), 0 8px 24px rgba(0,0,0,0.5); }
+    #ms-start:hover { background: var(--rust2); }
+    .chalk { font: 700 13px 'Courier New', monospace; letter-spacing: 1px; color: #f4f1e6; background: #2f3a33; padding: 2px 8px; border: 3px solid #6b4a2c; border-radius: 2px; }
+    #ms-parts .part { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; margin: 5px 0; padding: 5px 7px; background: rgba(255,255,255,0.35); border-left: 4px solid var(--rust); font: 700 13px 'Courier New', monospace; color: var(--ink); }
+    #ms-parts .part.locked { opacity: 0.45; border-left-color: #888; }
+    #ms-parts .part small { grid-column: 1; font-weight: 400; color: #5a4632; }
+    #ms-parts .pips { grid-column: 1; letter-spacing: 3px; color: #8a2b1a; }
+    #ms-parts button { grid-row: 1 / span 3; grid-column: 2; border: 0; cursor: pointer; padding: 6px 8px; font: 800 12px Rockwell, Georgia, serif; color: #fff4dc; background: var(--rust); border-radius: 2px; }
+    #ms-parts button:disabled { background: #9a8a74; cursor: not-allowed; }
+    #ms-parts select { font: 700 13px 'Courier New', monospace; background: #fff8e6; border: 1px solid var(--brown); }
+
+    /* story cards */
+    #story-card { position: fixed; inset: 0; z-index: 260; display: none; align-items: center; justify-content: center; gap: 4vw; padding: 5vh 5vw; background: radial-gradient(ellipse at center, #3a2414 0%, #140a04 100%); cursor: pointer; opacity: 1; transition: opacity 0.45s; }
+    #story-card.out { opacity: 0; }
+    .sc-photo-wrap { position: relative; flex: 0 0 auto; padding: 14px 14px 46px; background: #f3ead6; transform: rotate(-3deg); box-shadow: 0 18px 40px rgba(0,0,0,0.6); }
+    #sc-photo { width: min(38vw, 520px); height: auto; display: block; }
+    .sc-tape { position: absolute; top: -12px; left: 50%; width: 110px; height: 28px; margin-left: -55px; background: rgba(240, 220, 160, 0.75); transform: rotate(4deg); }
+    .sc-page { max-width: 560px; color: var(--cream); font: 400 20px 'Courier New', monospace; line-height: 1.5; }
+    #sc-kicker { font: 800 14px Rockwell, Georgia, serif; letter-spacing: 5px; color: var(--mustard); }
+    #sc-title { font: 800 54px Rockwell, 'Roboto Slab', Georgia, serif; color: #fff4dc; margin: 4px 0 16px; text-shadow: 3px 3px 0 var(--rust); }
+    #sc-text p { margin: 0 0 12px; min-height: 1.5em; }
+    #sc-next { margin-top: 18px; font: 800 14px Rockwell, Georgia, serif; letter-spacing: 3px; color: var(--mustard); opacity: 0.25; }
+    #sc-next.ready { opacity: 1; animation: blink 1.2s steps(2) infinite; }
+    @media (max-width: 900px) { #story-card { flex-direction: column; gap: 3vh; } #sc-photo { width: 60vw; } #sc-title { font-size: 34px; } .sc-page { font-size: 15px; } }
+
+    /* in-mission: CB radio captions, the objective clipboard, markers, scrap */
+    .radio-caption { font: 700 22px 'Courier New', monospace !important; background: rgba(20, 12, 6, 0.82) !important; border-radius: 3px !important; border-left: 5px solid var(--mustard); color: #fff4dc !important; }
+    .radio-caption .rc-who { display: block; font: 800 12px Rockwell, Georgia, serif; letter-spacing: 3px; color: var(--mustard); margin-bottom: 2px; }
+    #camp-hud { position: fixed; left: 14px; top: 92px; z-index: 6; pointer-events: none; min-width: 230px; max-width: 330px; padding: 8px 12px 10px; background: rgba(233, 216, 176, 0.9); color: var(--ink); border-top: 14px solid #6b4a2c; box-shadow: 0 6px 18px rgba(0,0,0,0.45); font: 700 13px 'Courier New', monospace; }
+    #camp-hud .ch-title { font: 800 12px Rockwell, Georgia, serif; letter-spacing: 2px; color: #8a2b1a; margin-bottom: 4px; }
+    #camp-hud .co-row { display: flex; gap: 6px; align-items: flex-start; margin: 3px 0; }
+    #camp-hud .co-row.done { opacity: 0.5; text-decoration: line-through; }
+    #camp-hud .co-box { flex: 0 0 14px; height: 14px; border: 2px solid var(--ink); font-size: 12px; line-height: 10px; text-align: center; color: #2c7a3a; text-decoration: none; }
+    #camp-hud .ch-timer { display: none; margin-top: 6px; font: 800 22px 'Courier New', monospace; color: var(--ink); }
+    #camp-hud .ch-timer.low { color: #b3261e; animation: blink 0.8s steps(2) infinite; }
+    #camp-hud .ch-scrap { margin-top: 6px; display: inline-block; font: 700 12px 'Courier New', monospace; color: #f4f1e6; background: #2f3a33; padding: 1px 6px; }
+    #camp-hud .ch-scrap.pop { animation: pop 0.5s; }
+    @keyframes pop { 30% { transform: scale(1.35); background: var(--mustard); color: var(--ink); } }
+    body.in-title #camp-hud, body.ui-hidden #camp-hud, body.in-title #camp-marks, body.ui-hidden #camp-marks { display: none !important; }
+    #camp-marks { position: fixed; inset: 0; pointer-events: none; z-index: 5; overflow: hidden; }
+    .cm { position: absolute; left: 0; top: 0; display: none; white-space: nowrap; font: 800 11px Rockwell, Georgia, serif; letter-spacing: 1px; color: #fff4dc; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
+    .cm i { position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; transform: rotate(45deg); border: 2px solid var(--mustard); background: rgba(224, 165, 38, 0.35); }
+    .cm span { position: absolute; left: 12px; top: -7px; }
+    .cm.ally i { border-color: #7fd0c4; background: rgba(79, 138, 131, 0.45); border-radius: 50%; }
+    .cm.danger i { border-color: #ff5a3a; background: rgba(196, 80, 30, 0.5); }
+    .cm.enemy i { width: 8px; height: 8px; left: -4px; top: -4px; border-color: #ff3a2a; background: rgba(255, 50, 30, 0.6); }
+    .cm.boss i { border-color: #ff3a2a; background: rgba(255, 40, 20, 0.6); width: 18px; height: 18px; left: -9px; top: -9px; }
+    .cm.hit i { background: #fff; }
+    .cm.off span { display: none; }
+    #camp-toast { position: fixed; left: 50%; top: 24%; transform: translateX(-50%); z-index: 7; pointer-events: none; font: 800 26px Rockwell, Georgia, serif; letter-spacing: 3px; color: var(--mustard); text-shadow: 2px 2px 0 var(--ink), 0 0 12px rgba(0,0,0,0.6); opacity: 0; transition: opacity 0.3s; }
+    @media (max-width: 900px), (max-height: 520px) { #camp-hud { top: 54px; left: 8px; min-width: 0; max-width: 210px; font-size: 11px; padding: 5px 8px; } }
+
   </style>
 
   <!-- Three.js r128 exposes a global THREE used by Dirtbike3D.js -->
@@ -597,8 +705,8 @@
   <div id="mission-success" class="overlay">
     <div class="menu-card">
       <h2>MISSION SUCCESS</h2>
-      <p>The warehouse clan has been cleared out.</p>
-      <p style="font-size:34px;margin:6px 0 14px">Time: <b id="mission-time">0:00.0</b></p>
+      <p id="mission-head">The warehouse clan has been cleared out.</p>
+      <div class="receipt"><div class="db-row"><span>Time</span><b id="mission-time">0:00.0</b></div><div id="mission-debrief"></div></div>
       <button id="mission-replay-btn">REPLAY MISSION</button>
       <button id="mission-keep-btn" class="secondary">KEEP PLAYING</button>
       <button id="mission-setup-btn" class="secondary">CONTINUE</button>
@@ -608,6 +716,7 @@
   <div id="mission-fail" class="overlay">
     <div class="menu-card">
       <h2>MISSION FAILED</h2>
+      <p id="mission-fail-why"></p>
       <button id="mission-fail-restart">RESTART MISSION</button>
       <button id="mission-fail-quit" class="secondary">QUIT</button>
     </div>
@@ -620,7 +729,7 @@
       <h1>BIKE SETUP</h1>
       <h3>BIKE</h3>
       <div class="ms-bike"><button class="ms-arrow" disabled title="Locked">&#9664;</button><canvas id="ms-thumb" width="336" height="168"></canvas><button class="ms-arrow" id="ms-next" disabled title="Locked">&#9654;</button></div>
-      <div class="ms-name">80cc 4-Stroke</div>
+      <div class="ms-name" id="ms-bikename">80cc 4-Stroke</div>
       <h3>GUNS</h3>
       <label class="ms-row"><input type="checkbox" id="ms-gun1" checked> <span id="ms-gun1-text">Gun 1 &mdash; 9mm Semi-Auto</span></label>
       <label class="ms-row locked" id="ms-gun2-row"><input type="checkbox" id="ms-gun2" disabled> <span id="ms-gun2-text">Gun 2 &mdash; Forward (locked)</span></label>
@@ -629,6 +738,8 @@
       <h3>ENGINE</h3>
       <div class="ms-row locked"><span class="ms-lab">Power</span><input type="range" min="50" max="200" value="100" disabled><span class="ms-val">Stock</span></div>
       <div class="ms-row locked"><span class="ms-lab">Gearing</span><input type="range" min="50" max="200" value="100" disabled><span class="ms-val">Stock</span></div>
+      <h3>GARAGE <span id="ms-scrap" class="chalk">SCRAP 0</span></h3>
+      <div id="ms-parts"></div>
       <h3>JACKET COLOR</h3>
       <div class="ms-swatches" id="ms-swatches"></div>
       <h3>BIKE COLOR</h3>
@@ -649,6 +760,17 @@
     <button id="ms-start">START</button>
   </div>
   <div id="mission-fade"></div>
+
+  <!-- Story card: a faded photograph of the place, a few typed lines, read on the radio -->
+  <div id="story-card">
+    <div class="sc-photo-wrap"><canvas id="sc-photo" width="560" height="420"></canvas><div class="sc-tape"></div></div>
+    <div class="sc-page">
+      <div id="sc-kicker"></div>
+      <h1 id="sc-title"></h1>
+      <div id="sc-text"></div>
+      <div id="sc-next">PRESS ENTER &#9656;</div>
+    </div>
+  </div>
 
   <!-- Pause menu (Esc) -->
   <div id="pause-word" style="display:none;position:fixed;inset:0;align-items:center;justify-content:center;z-index:90;pointer-events:none;font:700 64px Calibri,Segoe UI,sans-serif;letter-spacing:.2em;color:#fff;text-shadow:0 2px 12px #000">Pause</div>
@@ -816,7 +938,7 @@
       <button class="tbtn big" id="settings-btn">Settings</button>
     </div>
     <button id="title-full" title="Fullscreen">&#x26F6; FULLSCREEN</button>
-    <div id="title-foot"><span>&copy; MOTO HUNTER</span><span id="title-hint">PRESS ANY KEY</span><span><b id="title-version">v4.5.0</b> &bull; 1 PLAYER</span></div>
+    <div id="title-foot"><span>&copy; MOTO HUNTER</span><span id="title-hint">PRESS ANY KEY</span><span><b id="title-version">v4.5.2</b> &bull; 1 PLAYER</span></div>
   </div>
 
   <!-- Level select: 4 tiles per page -->
@@ -859,6 +981,6 @@
   </div>
   <div id="t-rotate"><div>&#x21BB;</div>Turn your phone sideways to ride</div>
 
-  <script src="Dirtbike3D_v4.5.0.js" defer></script>
+  <script src="Dirtbike3D_v4.5.2.js" defer></script>
 </body>
 </html>

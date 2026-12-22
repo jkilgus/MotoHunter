@@ -1,4 +1,4 @@
-// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.5.0.js | Version 4.5.0 | Built 2026-12-06 11:15 EST (America/New_York) | Author: James Bjarne Kilgus
+// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.5.2.js | Version 4.5.2 | Built 2026-12-22 16:00 EST (America/New_York) | Author: James Bjarne Kilgus
 /* ============================================================================
    3D DIRTBIKE HILLS
 
@@ -81,7 +81,7 @@ const MANUAL_SHIFT_COOLDOWN = 45;  // physics steps
 // --- Physics
 const BOT = { on: false, controls: null, god: false, auto: null, log: [] };
 function botEvent(type, msg) { if (!BOT.on) return; BOT.log.push({ t: Math.round(simTime * 100) / 100, type, msg }); if (BOT.log.length > 3000) BOT.log.shift(); }   // the bot's event log (does nothing in normal play)   // the test interface, see the BOT INTERFACE section near the end
-const GAME_VERSION = '4.5.0';        // shown on the title screen (see the version rule at the top of this file)
+const GAME_VERSION = '4.5.2';        // shown on the title screen (see the version rule at the top of this file)
 const GRAVITY = 0.34;
 const BIKE_MASS = 2.5;             // heavier = engine/brake/drag forces change speed more slowly (more momentum feel)
 const DRIVE_FORCE = 0.22;          // wheel push per step in top gear at peak torque (shorter gears multiply it)
@@ -1343,10 +1343,46 @@ function buildWarehouseBoxes(W) {
 }
 WAREHOUSES.forEach(buildWarehouseBoxes);
 
+// ---- Campaign world data that the terrain needs from the start (the rest of the campaign is in its own section near the end)
+const CAMP_OBS = [];        // solid props: { r, x, z, y0, y1 } round or { x0, x1, z0, z1, y0, y1 } boxes, like ROAD_OBS
+let CAMP_OBS_VER = 0;       // bumped whenever CAMP_OBS changes, so the AI's obstacle grid is rebuilt
+const CAMP_DECKS = [];      // rideable surfaces: { x0, x1, z0, z1, y(x, z) } (bridge decks, platforms)
+const CAMP_HAZ = [];        // oil slicks: { x, z, r, until }
+const CAMP_TARGETS = [];    // things with health that bullets can hit (see the campaign section)
+// Flat pads pressed into a level's ground for the buildings on it: { x, z, r (flat radius), blend, y (height, filled in), color }
+const LEVEL_PADS = {
+  wavy: [
+    { x: 260, z: 820, r: 150, blend: 120, color: 'dirt', name: 'town' },            // Saltwell: the co-op town
+    { x: -1450, z: 1750, r: 95, blend: 90, color: 'asphalt', name: 'gas' },         // the old gas station on the flats
+    { x: 1900, z: -350, r: 140, blend: 110, color: 'asphalt', name: 'drivein' },    // the drive-in theater
+  ],
+};
+function padHeight(baseFn, pads, x, z) {
+  const h = baseFn(x, z);
+  if (!pads) return h;
+  let out = h;
+  for (const pd of pads) {
+    const d = Math.hypot(x - pd.x, z - pd.z); if (d > pd.r + pd.blend) continue;
+    if (pd.y === undefined) pd.y = baseFn(pd.x, pd.z);
+    const k = d <= pd.r ? 1 : 1 - smoothstep01((d - pd.r) / pd.blend);
+    out = out + (pd.y - out) * k;
+  }
+  return out;
+}
+function wavyHillsWithTown(x, z) { return wavyHillsCampaign(x, z); }
+// Big Hills: the very top of the giant mountain is cut down into a flat plateau (the clan's lookout, later its fortress)
+let SUMMIT_PAD = null;
+function bigHillsCampaign(x, z) {
+  if (z < 50000) return bigHillsWithWarehouse(x, z);
+  if (!SUMMIT_PAD) { const S = findSummit(); SUMMIT_PAD = [{ x: S.x, z: S.z, r: 150, blend: 600, y: bigHillsWithWarehouse(S.x, S.z) - 120 }]; }
+  return padHeight(bigHillsWithWarehouse, SUMMIT_PAD, x, z);
+}
+const TERRAIN_PALETTES = {};          // filled in under 5c: extra ground palettes for the new levels (red rock, snow)
+
 // ---- Levels: each has its own height function and colors; everything else (physics, AI, sky) is shared
 const LEVELS = [
   {
-    id: 'wavy', name: 'Wavy Hills', height: wavyHillsHeight,
+    id: 'wavy', name: 'Wavy Hills', height: wavyHillsWithTown,
     blurb: 'Rolling hills and the odd mountain',
     palette: { grassFrom: -20, grassRange: 55, trailMaxH: 110, rockStart: 85, rockRange: 75, snowStart: 185, snowRange: 85 },
     spawn: { x: 0, z: 0, yaw: 0 },
@@ -1354,7 +1390,7 @@ const LEVELS = [
     cloudHeight: 600,
   },
   {
-    id: 'big', name: 'Big Hills', height: bigHillsWithWarehouse,
+    id: 'big', name: 'Big Hills', height: bigHillsCampaign,
     blurb: 'Gentle plains that grow into giant mountains',
     fogDensity: 0.00004,
     palette: { grassFrom: -60, grassRange: 300, trailMaxH: 130, rockStart: 560, rockRange: 420, snowStart: 1150, snowRange: 550 },
@@ -1362,8 +1398,25 @@ const LEVELS = [
     preview: { cx: 0, cz: 33000, w: 92000, h: 69000, relief: 2.2 },
     cloudHeight: 2600,          // the cloud layer sits high, so the long climb takes you up through it
   },
-  { id: 'locked-1', name: 'Coming soon', locked: true },
-  { id: 'locked-2', name: 'Coming soon', locked: true },
+  {
+    id: 'quarry', name: 'Red Quarry', height: quarryHeight,
+    blurb: 'An open-pit quarry cut into red rock',
+    fogDensity: 0.00009,
+    palette: { grassFrom: -60, grassRange: 160, trailMaxH: -1e9, rockStart: -40, rockRange: 120, snowStart: 1e9, snowRange: 1, colors: 'quarry' },
+    spawn: { x: 0, z: -1150, yaw: 0 },
+    preview: { cx: 0, cz: 0, w: 3400, h: 2550, relief: 4 },
+    cloudHeight: 900,
+  },
+  {
+    id: 'pass', name: 'Snowline Pass', height: passHeight,
+    blurb: 'A snowy road over the high pass',
+    fogDensity: 0.00011,
+    palette: { grassFrom: 0, grassRange: 400, trailMaxH: -1e9, rockStart: 1e9, rockRange: 1, snowStart: -1e9, snowRange: 60, colors: 'snow' },
+    grip: { staticMu: 0.5, kineticMu: 0.3, slick: true },
+    spawn: { x: 0, z: -2300, yaw: 0 },
+    preview: { cx: 0, cz: 0, w: 5200, h: 3900, relief: 2.5 },
+    cloudHeight: 1400,
+  },
 ];
 let currentLevel = LEVELS[1];
 
@@ -1372,6 +1425,7 @@ let groundRefY = -1e9;
 function getTerrainHeight(x, z) {
   const h = currentLevel.height(x, z);
   if (groundRefY > -1e8 && WAREHOUSE.active) { const w = warehouseSurface(x, z, groundRefY); if (w > h) return w; const t = giantSurface(x, z, groundRefY); if (t > h) return t; }
+  if (groundRefY > -1e8 && CAMP_DECKS.length) { const d = campDeckSurface(x, z, groundRefY); if (d > h) return d; }      // bridges and platforms the campaign puts up
   return h;
 }
 
@@ -1391,6 +1445,8 @@ function getTrailValue(x, z) {
 }
 
 function getSurfaceGrip(x, z) {
+  if (CAMP_HAZ.length) { const hz = campHazardGrip(x, z); if (hz) return hz; }      // oil slicks dropped in a mission
+  if (currentLevel.grip) return currentLevel.grip;                                 // snow: the whole level is slick
   if (getTrailValue(x, z) < TRAIL_THRESHOLD) {
     return { staticMu: 0.95, kineticMu: 0.62, slick: false }; // Packed dirt trail (higher bite)
   }
@@ -1412,7 +1468,7 @@ function shadeSnow(x, z) {
 // Returns a shared temp color for the given world position and terrain height.
 // trailScale (0..1) fades the dirt trail on coarse grids, where the trail is narrower than a cell.
 function getTerrainColor(height, x, z, trailScale = 1, palette = currentLevel.palette) {
-  const c = TERRAIN_COLORS, p = palette;
+  const p = palette, c = p.colors ? TERRAIN_PALETTES[p.colors] : TERRAIN_COLORS;
   tempColor.copy(c.grassLow).lerp(c.grassHigh, Math.min(1, Math.max(0, (height - p.grassFrom) / p.grassRange)));
   if (getTrailValue(x, z) < TRAIL_THRESHOLD && height < p.trailMaxH) tempColor.lerp(c.dirt, 0.75 * trailScale);
   if (height > p.rockStart) tempColor.lerp(c.rock, Math.min(1, (height - p.rockStart) / p.rockRange));
@@ -1420,6 +1476,8 @@ function getTerrainColor(height, x, z, trailScale = 1, palette = currentLevel.pa
     tempColor.lerp(c.snow, Math.min(0.92, (height - p.snowStart) / p.snowRange));
     shadeSnow(x, z);
   }
+  if (palette.colors === 'quarry') quarryShade(height, x, z);
+  if (LEVEL_PADS[currentLevel.id] && palette === currentLevel.palette) campPadColor(x, z);
   if (WAREHOUSE.active) {
     const d = Math.min(warehouseEdgeDist(x, z, WAREHOUSE), warehouseEdgeDist(x, z, WAREHOUSE2));
     if (d < WAREHOUSE.padFlat) {
@@ -3440,6 +3498,7 @@ const RIDE_LIST = [6, 2, 1, 0, 4, 5, 3];        // title, menus, free ride and o
 const fileMusic = { hush: false, hushLevel: 1, busWas: -1, cur: null, old: [], idx: -1, failed: false, ride: 0, started: false, nowEl: null, paused: false, override: null, lastScripted: -1 };
 function scriptedTrack() {                      // the tune the story wants right now (mission 1 only), or null for the general playlist
   const ms = game.mission;
+  if (!game.quit && ms && ms.m.camp) return campMusic(ms);
   if (game.quit || !(ms && ms.m.clan)) return null;
   if (ms.done) return 1;                                                         // won
   const W = WAREHOUSE, boss = aiRiders.find(r => r.ai && r.ai.boss && !r.dead);
@@ -3678,7 +3737,7 @@ function placeRider(rider, x, z, yaw = 0) {
   if (rider.bail) endBail(rider, true);
   rider.state = createBikeState(x, z, yaw, rider.bike);
   applyBikeLook(rider);
-  rider.health = GUN.maxHealth; rider.dead = false; rider.gunCharge = [1, 1, 1]; rider.cruise = false; rider.glider.on = false; rider.gliderDeploy = 0; rider.ammo = []; rider.melee = { t: 0, total: 0, side: 0, hit: false }; rider.semiPrev = [false, false, false]; rider.semiRise = [false, false, false];   // a fresh bike is a healthy bike
+  rider.health = rider.maxHealth || GUN.maxHealth; rider.dead = false; rider.gunCharge = [1, 1, 1]; rider.cruise = false; rider.glider.on = false; rider.gliderDeploy = 0; rider.ammo = []; rider.melee = { t: 0, total: 0, side: 0, hit: false }; rider.semiPrev = [false, false, false]; rider.semiRise = [false, false, false];   // a fresh bike is a healthy bike
   resetRiderTracks(rider); // a teleported bike must not draw a line from where it was
   const s = rider.state;
   syncBikeMeshes(rider, new THREE.Euler(s.pitch, s.yaw, s.roll, 'YXZ'), 0);
@@ -3859,6 +3918,7 @@ function setPaused(paused) {
 
 // A browser page cannot close its own tab, so "Quit" goes to the title screen instead
 function quitToMenu() {
+  campClear();
   game.workshop = false;
   if (game.mission && !game.mission.done) restoreFreeRideGuns();
   game.quit = true; game.mission = null; game.missionDone = false; game.missionFailed = false;
@@ -4305,7 +4365,7 @@ function setGuns(on, cals, link) {
   for (let gi = 0; gi < 3; gi++) { const id = CALIBERS[cals[gi]] && CALIBERS[cals[gi]].id ? cals[gi] : 'w762'; player.gunCal[gi] = CALIBERS[id]; document.getElementById('bs-cal' + (gi + 1)).value = id; }
   player.gunLink = link; gunLinkCheck.checked = link; player.ammo = [];
 }
-function missionGunSet() { const L = MISSION_LOADOUT, mg = !!profile.mg; return { on: [L.gun1, mg && L.gun2 !== false, mg && L.gun3 !== false], cals: [mg ? 'mm9' : 'pistol', 'mm9', 'mm9'] }; }
+function missionGunSet() { const L = MISSION_LOADOUT, mg = !!profile.mg, a = campAmmoChoice(), b = a === 'hunter' ? (profileHas('w762') ? 'w762' : 'mm9') : a; return { on: [L.gun1, mg && L.gun2 !== false, mg && L.gun3 !== false], cals: [mg || a === 'hunter' ? a : 'pistol', b, b] }; }
 function resetMissionGuns() { const g = missionGunSet(); setGuns(g.on, g.cals, loadSetting('gunLink', '1') === '1'); }
 function restoreFreeRideGuns() { setGuns([loadSetting('gun1', '1') === '1', loadSetting('gun2', '0') === '1', loadSetting('gun3', '0') === '1'], [loadSetting('cal0', 'w762'), loadSetting('cal1', 'w762'), loadSetting('cal2', 'w762')], loadSetting('gunLink', '1') === '1'); }
 function setGunLink(on) { player.gunLink = on; gunLinkCheck.checked = on; saveSetting('gunLink', on ? '1' : '0'); }
@@ -4384,6 +4444,7 @@ quitBtn.addEventListener('click', () => { quitBtn.blur(); quitToMenu(); });
 function loadLevel(level) {
   currentLevel = level;
   refreshWarehouse();
+  campOnLevel(level);                                           // the level's own buildings (the town, the quarry, the pass)
   skyUniforms.uCloudH.value = level.cloudHeight || CLOUD_HEIGHT;
   FOG_DENSITY = level.fogDensity || 0.00014;
   for (const ring of terrainLevels) ring.invalidate();          // every ring recomputes from the new heights
@@ -4729,11 +4790,11 @@ function stepPickups() {
   for (const p of ROAD.pickups) {
     if (p.taken) continue;
     p.mesh.rotation.y = t * 1.6 + p.ph; p.mesh.position.y = p.y + Math.sin(t * 2 + p.ph) * 0.12;
-    if (ps.crashed || player.health >= GUN.maxHealth) continue;
+    if (ps.crashed || player.health >= playerMaxHealth()) continue;
     const dx = ps.pos.x - p.x, dz = ps.pos.z - p.z, dy = ps.pos.y + 0.8 - p.y;
     if (dx * dx + dz * dz + dy * dy < ROAD.PICK.grab * ROAD.PICK.grab) {
       p.taken = true; p.mesh.visible = false;
-      player.health = Math.min(GUN.maxHealth, player.health + ROAD.PICK.heal);
+      player.health = Math.min(playerMaxHealth(), player.health + ROAD.PICK.heal);
       playPickup(); dbgLog('Repair pickup: +' + ROAD.PICK.heal + ' hp (now ' + Math.ceil(player.health) + ')');
     }
   }
@@ -4745,11 +4806,10 @@ function updateRoadLights() {
 }
 // Pushes a bike out of the trees, rocks and sheds beside the road
 function collideObstacles(s) {
-  if (!WAREHOUSE.active) return;
-  collideGiantTree(s);
+  if (WAREHOUSE.active) collideGiantTree(s);
   const x = s.pos.x, z = s.pos.z;
   const y0 = s.pos.y, y1 = s.pos.y + 1.8, R = 0.9;
-  for (const o of ROAD_OBS) {
+  for (const o of obstacleList()) {
     if (y1 < o.y0 || y0 > o.y1) continue;
     if (o.r) {
       const dx = x - o.x, dz = z - o.z; if (Math.abs(dx) > o.r + 3 || Math.abs(dz) > o.r + 3) continue;
@@ -4777,9 +4837,10 @@ function collideGiantTree(s) {
     }
   }
 }
+// The solid things a bike can hit: the road scenery on Big Hills, plus whatever the campaign has put on this level
+function obstacleList() { return WAREHOUSE.active ? (CAMP_OBS.length ? ROAD_OBS.concat(CAMP_OBS) : ROAD_OBS) : CAMP_OBS; }
 function obstacleAt(x, y, z, m) {
-  if (!WAREHOUSE.active) return false;
-  for (const o of ROAD_OBS) {
+  for (const o of obstacleList()) {
     if (y < o.y0 - m || y > o.y1 + m) continue;
     if (o.r) { if (Math.hypot(x - o.x, z - o.z) < o.r + m) return true; }
     else if (x > o.x0 - m && x < o.x1 + m && z > o.z0 - m && z < o.z1 + m) return true;
@@ -5033,6 +5094,7 @@ let selectedLevel = LEVELS[1];
 (() => { const saved = LEVELS.find(l => l.id === loadSetting('level', 'big')); if (saved && !saved.locked) selectedLevel = saved; })();
 
 function playLevel(level, keepLook) {
+  campClear();                      // whatever the last campaign mission built goes away
   defaultCamera(); setModeFov('free', 50);
   game.mission = null; spawnOverride = null;
   if (!keepLook) setBikeColor(player.model, 'orange');
@@ -5171,10 +5233,7 @@ function showLevelSelect(show) {
 // ---- Mission select (Singleplayer): the same layout as the level select; every mission is grayed out for now
 const MISSIONS = [
   { name: 'Mission 1: The Big Break', blurb: 'Take out the whole warehouse clan on Big Hills', level: 'big', ready: true, noGlider: true, clan: true },   // clan: the warehouse riders, the boss and every tip along the road belong to this mission only
-  { name: 'Mission 2: Cat Slash Country', blurb: 'Start on the summit of the big mountain', level: 'big', ready: true, summit: true },
-  { name: 'Mission 3: ???', blurb: 'Coming soon', level: null },
-  { name: 'Mission 4: ???', blurb: 'Coming soon', level: null },
-];
+];                                                   // missions 2 to 10 are added by the campaign section (near the end of this file)
 function buildMissionTiles() {
   missionGridEl.innerHTML = '';
   for (const m of MISSIONS) {
@@ -5209,8 +5268,11 @@ function startMission(m) {
   if (m.summit) { spawnOverride = findSummit(); resetPlayer(); }      // mission 2 starts on top of the mountain
   resetMissionGuns();
   dbgLines.length = 0; renderDbg(); dbgLog('Mission started');
-  setDayTime(15 / 24); applySky(); syncTimeControls();      // missions start at 3 PM
+  setDayTime(m.time !== undefined ? m.time : 15 / 24); applySky(); syncTimeControls();      // missions start at 3 PM unless the mission says otherwise
   document.body.classList.toggle('hide-tuning', !game.debug);
+  player.lights = false;
+  campApplyParts();                                                                   // armor, engine and tyres from the garage
+  if (m.camp) campStart(m);
 }
 function formatMissionTime(steps) {
   const t = steps * FIXED_STEP, mins = Math.floor(t / 60), sec = t - mins * 60;
@@ -5244,8 +5306,11 @@ function missionSuccess() {
   if (ms.m.noGlider) profile.glider = true;
   if (ms.m.clan) profile.mg = true;                                            // the Commander's machine guns stay on your bike                                     // the hang glider is yours from now on
   if (profile.name && mi + 1 > profile.progress) { profile.progress = mi + 1; }
+  const debrief = campReward(ms);
   saveProfile();
   document.getElementById('mission-time').textContent = formatMissionTime(ms.steps);
+  document.getElementById('mission-debrief').innerHTML = debrief.map(([k, v]) => '<div class="db-row"><span>' + k + '</span><b>' + v + '</b></div>').join('');
+  document.getElementById('mission-head').textContent = ms.m.name.replace(/^Mission \d+: /, '').toUpperCase();
   game.missionDone = true;
   setPaused(true);
   playSuccessSound();
@@ -5255,7 +5320,7 @@ document.getElementById('mission-fail-restart').addEventListener('click', e => {
 document.getElementById('mission-fail-quit').addEventListener('click', e => { e.target.blur(); quitToMenu(); });
 // Keep Playing: close the end screen and let the level run on. The win was saved the moment it happened; nothing after that counts for any mission or equipment progress
 document.getElementById('mission-keep-btn').addEventListener('click', e => { e.target.blur(); if (game.mission) game.mission.keepPlaying = true; setPaused(false); });
-document.getElementById('mission-setup-btn').addEventListener('click', e => { e.target.blur(); quitToMenu(); openWorkshop(); });      // Continue: back to Bike Setup with the next mission already selected and anything you unlocked
+document.getElementById('mission-setup-btn').addEventListener('click', e => { e.target.blur(); const m = game.mission && game.mission.m; quitToMenu(); if (m && m.epilogue) { openWorkshop(); campShowCard(m.epilogue, () => {}); } else openWorkshop(); });      // Continue: back to Bike Setup with the next mission already selected and anything you unlocked
 
 function showMissionSelect(show) {
   game.missionSelect = show;
@@ -5300,13 +5365,13 @@ const TITLE_LOGO_ROWS = [
   for (let y = -2; y < rowsN + 2; y++) for (let x = -2; x < colsN + 2; x++) {
     let near = false;
     for (let dy = -1; dy <= 1 && !near; dy++) for (let dx = -1; dx <= 1; dx++) if (on(x + dx, y + dy)) { near = true; break; }
-    if (near) { c.fillStyle = '#0a0430'; c.fillRect(x + ox, y + oy, 1, 1); }                // dark outline
+    if (near) { c.fillStyle = '#1d0d05'; c.fillRect(x + ox, y + oy, 1, 1); }                // dark outline
   }
-  for (let y = 0; y < rowsN; y++) for (let x = 0; x < colsN; x++) if (on(x, y)) { c.fillStyle = '#5a1fc0'; c.fillRect(x + ox + 1, y + oy + 1, 1, 1); }   // purple drop shadow
+  for (let y = 0; y < rowsN; y++) for (let x = 0; x < colsN; x++) if (on(x, y)) { c.fillStyle = '#7a2e12'; c.fillRect(x + ox + 1, y + oy + 1, 1, 1); }   // rust drop shadow
   for (let y = 0; y < rowsN; y++) for (let x = 0; x < colsN; x++) {
     if (!on(x, y)) continue;
     const t = y / (rowsN - 1);
-    c.fillStyle = t < 0.18 ? '#ffffff' : t < 0.5 ? '#96fff5' : t < 0.56 ? '#ff78be' : '#ff2d8c';
+    c.fillStyle = t < 0.18 ? '#fff4dc' : t < 0.5 ? '#ffc24a' : t < 0.56 ? '#ff8a2a' : '#e0561c';      // a sunset: cream, amber, orange
     c.fillRect(x + ox, y + oy, 1, 1);
   }
 })();
@@ -5794,7 +5859,7 @@ function solveWheelPhysics(rider, mountWorld, prevComp, isRear, gas, brake, forw
     const contactLateralVel = state.vel.dot(slopeRight) + (isRear ? -wheelYawVel : wheelYawVel);
 
     // Surface friction coefficients & normal load factor (G-force loaded in valleys)
-    const grip = getSurfaceGrip(mountWorld.x, mountWorld.z);
+    const grip = gripFor(rider, getSurfaceGrip(mountWorld.x, mountWorld.z));      // (campaign tyres add a little bite)
     const normalLoad = Math.min(1.8, Math.max(0.25, springForce / 14.0));
 
     // Longitudinal forces: engine torque through the gearbox, engine braking, wheel brakes.
@@ -5809,7 +5874,7 @@ function solveWheelPhysics(rider, mountWorld, prevComp, isRear, gas, brake, forw
       // however much power there is, so the top speed in a gear is set by the gearing and not by the power slider
       const gearTopMph = state.bike.gearMph[state.gear] / setup.gearRatio;
       const limiter = clamp((1 - Math.max(0, forwardSpeed * MPH_PER_UNIT) / gearTopMph) / 0.03, 0, 1);
-      const engineDrive = DRIVE_FORCE * torque * limiter * setup.power * state.bike.powerScale * gearPush / BIKE_MASS;
+      const engineDrive = DRIVE_FORCE * torque * limiter * setup.power * (rider.powerMul || 1) * state.bike.powerScale * gearPush / BIKE_MASS;
 
       const maxDrive = grip.staticMu * normalLoad * 0.72 / BIKE_MASS;
       // Past the tyres' grip the rear wheel spins. Extra power above the 200% default still helps a little
@@ -7352,12 +7417,12 @@ function addHostileRider(n, at) {
   aiRiders.push(rider);
   return rider;
 }
-function onHostileCrash(rider) { botEvent('enemy-down', (rider.ai.boss ? 'boss' : 'clan rider') + ' wrecked at ' + rider.state.pos.x.toFixed(0) + ',' + rider.state.pos.z.toFixed(0)); rider.ai.wreckTimer = stepsFor(500); }
+function onHostileCrash(rider) { campOnWreck(rider); botEvent('enemy-down', (rider.ai.boss ? 'boss' : 'clan rider') + ' wrecked at ' + rider.state.pos.x.toFixed(0) + ',' + rider.state.pos.z.toFixed(0)); rider.ai.wreckTimer = stepsFor(500); }
 
 const TEAM_SAFE = { reach: 3.5, width: 1.8 };   // a teammate within about 10 ft ahead of a shooter, and within about 6 ft of his aim line, stops him firing
 // Shooting: aim where the player will be when the bullet arrives, fire short bursts only when the bike points close to that
 function stepHostileGun(rider) {
-  const s = rider.state, ai = rider.ai, ps = player.state;
+  const s = rider.state, ai = rider.ai, ps = aiFoe(rider);
   const dx = ps.pos.x - s.pos.x, dy = ps.pos.y + 0.9 - (s.pos.y + 1.1), dz = ps.pos.z - s.pos.z;
   const dist = Math.hypot(dx, dy, dz);
   let fire = false;
@@ -7381,7 +7446,7 @@ function stepHostileGun(rider) {
     if (fire) {                                                                // team awareness: hold fire while a teammate stands in the line of fire right next to you
       const al = Math.hypot(ax, ay, az) || 1, ux = ax / al, uy = ay / al, uz = az / al;
       for (const o of aiRiders) {
-        if (o === rider || !o.ai.hostile || o.dead || o.state.crashed) continue;
+        if (o === rider || !o.ai.hostile || o.dead || o.state.crashed || riderTeam(o) !== riderTeam(rider)) continue;
         const ox = o.state.pos.x - s.pos.x, oy = o.state.pos.y + 0.9 - (s.pos.y + 1.1), oz = o.state.pos.z - s.pos.z;
         const along = ox * ux + oy * uy + oz * uz;                              // how far ahead along the aim line
         if (along < 0 || along > TEAM_SAFE.reach) continue;
@@ -7590,7 +7655,7 @@ function startBossGlide(rider) {
   rider.glider.on = false; toggleGlider(rider);
   rider.glider.assist = 50;                                 // a good boost on launch, so he has some height to sail away on
   if (ms) ms.glideOk = true;
-  speakLine("That's it, I'm outta here!");
+  speakLine(ai.glideLine || "That's it, I'm outta here!");
   if (ms && ms.m.clan) { ms.autoGlideBoss = rider; ms.autoGlideDone = false; }               // your own glider opens by itself once you face him (see stepAutoGlide)
 }
 // Where the gliding boss steers: away from you, but never into rising ground
@@ -7677,15 +7742,15 @@ function stepBossGlide(rider) {
 // (trunks, rocks) are tested as circles and walls, columns and crates as real boxes, so doorways stay usable.
 const OBS_GRID = { cell: 160, map: null, key: '' };
 function obsGrid() {
-  const key = ROAD_OBS.length + ':' + WAREHOUSES.map(W => W.boxes.length).join(',');
+  const key = (WAREHOUSE.active ? ROAD_OBS.length : -1) + ':' + CAMP_OBS_VER + ':' + WAREHOUSES.map(W => W.boxes.length).join(',');
   if (OBS_GRID.map && OBS_GRID.key === key) return OBS_GRID.map;
   const map = new Map(), g = OBS_GRID.cell;
   const put = (o, x0, x1, z0, z1) => { for (let gx = Math.floor(x0 / g); gx <= Math.floor(x1 / g); gx++) for (let gz = Math.floor(z0 / g); gz <= Math.floor(z1 / g); gz++) { const k = gx + ',' + gz; let a = map.get(k); if (!a) map.set(k, a = []); a.push(o); } };
-  ROAD_OBS.forEach(o => {
+  obstacleList().forEach(o => {
     if (o.r) put({ round: true, x: o.x, z: o.z, r: o.r, y0: o.y0, y1: o.y1 }, o.x - o.r, o.x + o.r, o.z - o.r, o.z + o.r);
     else put({ x0: o.x0, x1: o.x1, z0: o.z0, z1: o.z1, y0: o.y0, y1: o.y1 }, o.x0, o.x1, o.z0, o.z1);
   });
-  WAREHOUSES.forEach(W => W.boxes.forEach(bx => put(bx, bx.x0, bx.x1, bx.z0, bx.z1)));
+  if (WAREHOUSE.active) WAREHOUSES.forEach(W => W.boxes.forEach(bx => put(bx, bx.x0, bx.x1, bx.z0, bx.z1)));
   OBS_GRID.map = map; OBS_GRID.key = key;
   return map;
 }
@@ -7747,9 +7812,9 @@ function getAiControls(rider) {
   const cosY = Math.cos(s.yaw);
   const speed = s.vel.x * sinY + s.vel.z * cosY; // speed along the bike's heading
 
-  if (ai.hostile) {
-    const W = nearestWarehouse(s.pos.x, s.pos.z), ps = player.state.pos;
-    const inside = Math.abs(s.pos.x - W.x) < W.hx && s.pos.z > W.z - W.hz && s.pos.z < W.z + W.hz + 2;
+  if (ai.hostile && !(ai.camp && campAiTarget(rider))) {      // (campaign riders with a job of their own are steered by the campaign)
+    const W = nearestWarehouse(s.pos.x, s.pos.z), foe = aiFoe(rider), ps = foe.pos;
+    const inside = WAREHOUSE.active && Math.abs(s.pos.x - W.x) < W.hx && s.pos.z > W.z - W.hz && s.pos.z < W.z + W.hz + 2;
     const px = ps.x - s.pos.x, pz = ps.z - s.pos.z, pd = Math.hypot(px, pz);
     if (inside) { ai.target.x = W.x; ai.target.z = W.z - W.hz - 25; }        // get out of the door first
     else if (isFleeing(ai)) {                                               // speed off toward the second warehouse up the mountain
@@ -7770,7 +7835,7 @@ function getAiControls(rider) {
     }
     else if (ai.boss) {                                                          // the Commander does not peel off: he aims to run you down, a little ahead of where you are going
       const lead = Math.min(1.2, pd / 60);
-      ai.target.x = ps.x + player.state.vel.x * lead; ai.target.z = ps.z + player.state.vel.z * lead;
+      ai.target.x = ps.x + foe.vel.x * lead; ai.target.z = ps.z + foe.vel.z * lead;
     }
     else { ai.target.x = ps.x; ai.target.z = ps.z; }                             // attack run: straight at the player, guns blazing
   }
@@ -7988,7 +8053,7 @@ function updateAiRider(rider) {
     }
     const hp = rider.health;
     if (ai.hostile) {                                                         // a warehouse rider goes back onto the road beside where he is, facing along it: never far away
-      if (roadQuery(s.pos.x, s.pos.z)) { const q = roadAt(ROADQ.s); placeRider(rider, q.x, q.z, Math.atan2(q.tx, q.tz)); ai.stuckEpisodes = 0; ai.stuckSteps = 0; }
+      if (WAREHOUSE.active && roadQuery(s.pos.x, s.pos.z)) { const q = roadAt(ROADQ.s); placeRider(rider, q.x, q.z, Math.atan2(q.tx, q.tz)); ai.stuckEpisodes = 0; ai.stuckSteps = 0; }
       else respawnAiRider(rider);
     } else respawnAiRider(rider);
     if (ai.hostile) rider.health = hp;        // a stuck warehouse rider is moved, but never healed back to full
@@ -8202,6 +8267,7 @@ function playThud(x, y, z) {
 function stepAiMelee(rider) {
   const m = rider.melee, ai = rider.ai, s = rider.state, ps = player.state;
   if (m.t > 0) m.t--;
+  if (riderTeam(rider) === 'coop') return;                   // your wingmen never punch you
   if (ai.meleeCool > 0) { ai.meleeCool--; return; }
   if (ps.crashed || s.crashed) return;
   const sinY = Math.sin(s.yaw), cosY = Math.cos(s.yaw), dx = ps.pos.x - s.pos.x, dz = ps.pos.z - s.pos.z, dy = ps.pos.y - s.pos.y;
@@ -8218,7 +8284,7 @@ function meleeHit(rider, side) {
   const s = rider.state, sinY = Math.sin(s.yaw), cosY = Math.cos(s.yaw);
   const targets = rider === player ? aiRiders : [player].concat(aiRiders.filter(r => r !== rider));
   for (const r of targets) {
-    if (!r.state || r.state.crashed || r.health <= 0) continue;
+    if (!r.state || r.state.crashed || r.health <= 0 || (riderTeam(r) && riderTeam(r) === riderTeam(rider))) continue;
     const bs = r.bossScale || 1, dx = r.state.pos.x - s.pos.x, dz = r.state.pos.z - s.pos.z, dy = r.state.pos.y - s.pos.y;
     const lat = (dx * cosY - dz * sinY) * side, fwd = dx * sinY + dz * cosY;       // lat > 0: on the side you swung toward
     if (lat < 0.3 || lat > MELEE.reach + 1.5 * (bs - 1) || Math.abs(fwd) > MELEE.along + 2 * (bs - 1) || Math.abs(dy) > 2.5 * bs) continue;
@@ -8350,11 +8416,12 @@ function stepBullets() {
     // riders: closest point of the segment to each bike
     let tRider = 2, hitRider = null;
     const segLen2 = dx * dx + dy * dy + dz * dz;
-    const owner = b.owner[i];
+    const owner = b.owner[i], ownerTeam = riderTeam(owner);
     const R0 = GUN.hitRadius;
     for (let r = -1; r < aiRiders.length; r++) {
       const rider = r < 0 ? player : aiRiders[r];
       if (rider === owner || !rider.state || rider.state.crashed) continue;
+      if (ownerTeam && ownerTeam === riderTeam(rider)) continue;          // no friendly fire: the clan never hits the clan, and you never hit your wingman
       const p = rider.state.pos, bs = rider.bossScale || 1, R = R0 * bs;
       const cx = p.x - x0, cy = p.y + 0.9 * bs - y0, cz = p.z - z0;
       let t = segLen2 > 0 ? (cx * dx + cy * dy + cz * dz) / segLen2 : 0;
@@ -8363,6 +8430,13 @@ function stepBullets() {
       if (ex * ex + ey * ey + ez * ez <= R * R && t < tRider) { tRider = t; hitRider = rider; }
     }
 
+    if (CAMP_TARGETS.length) {                                     // the campaign's targets: masts, generators, trucks, gun nests...
+      const ct = campSegmentHit(x0, y0, z0, dx, dy, dz, owner);
+      if (ct && ct.t < tGround && ct.t < tRider) {
+        campDamage(ct.target, owner, b.caliber[i].damage, x0 + dx * ct.t, y0 + dy * ct.t, z0 + dz * ct.t);
+        removeBullet(i); continue;
+      }
+    }
     if (hitRider && tRider <= tGround) {
       damageRider(hitRider, owner, b.caliber[i].damage, x0 + dx * tRider, y0 + dy * tRider, z0 + dz * tRider);
       removeBullet(i);
@@ -8707,10 +8781,10 @@ function updateHealthBars() {
   updateAmmoHud();
   if (player.health !== lastPlayerHp) {
     lastPlayerHp = player.health;
-    const f = player.health / GUN.maxHealth;
+    const f = player.health / playerMaxHealth();
     hpFill.style.width = (f * 100) + '%';
     hpFill.style.background = hpColor(f);
-    hpText.textContent = Math.ceil(player.health) + ' / ' + GUN.maxHealth;
+    hpText.textContent = Math.ceil(player.health) + ' / ' + playerMaxHealth();
   }
   const now = performance.now();
   for (const rider of aiRiders) {
@@ -8793,6 +8867,7 @@ setAiRiderCount(parseInt(aiSlider.value, 10));
 function stepSimulation() {
   stepPlayer();
   stepWarehouse();
+  stepCampaign();
   stepPickups();
   for (const rider of aiRiders) updateAiRider(rider);
   for (let i = aiRiders.length - 1; i >= 0; i--) if (aiRiders[i].ai.remove) removeRiderAt(i);   // wrecked ambush riders are cleared away, never respawned
@@ -8825,6 +8900,7 @@ const profileKey = (name, what) => 'profile.' + name.toLowerCase() + '.' + what;
 function loadProfile(name) {
   profile.name = name.trim();
   profile.progress = 0; profile.glider = false; profile.mg = false;
+  campLoadProfile();                                       // scrap, parts and campaign unlocks
   if (!profile.name) return;
   profile.glider = loadSetting(profileKey(profile.name, 'glider'), '0') === '1';
   profile.mg = loadSetting(profileKey(profile.name, 'mg'), '0') === '1';
@@ -8841,12 +8917,13 @@ function saveProfile() {
   saveSetting(profileKey(profile.name, 'glider'), profile.glider ? '1' : '0');
   saveSetting(profileKey(profile.name, 'mg'), profile.mg ? '1' : '0');
   saveSetting(profileKey(profile.name, 'loadout'), JSON.stringify(MISSION_LOADOUT));
+  campSaveProfile();
 }
 // The list of saved player profiles (names), so more than one can be kept and picked
 function deleteProfile(name) {
   const l = getPlayers().filter(n => n.toLowerCase() !== name.toLowerCase());
   saveSetting('players', JSON.stringify(l));
-  for (const w of ['progress', 'glider', 'mg', 'loadout']) { try { localStorage.removeItem('dirtbike.' + profileKey(name, w)); } catch (e) {} }
+  for (const w of ['progress', 'glider', 'mg', 'loadout', 'camp']) { try { localStorage.removeItem('dirtbike.' + profileKey(name, w)); } catch (e) {} }
   const next = l[0] || '';
   saveSetting('lastPlayer', next);
   loadProfile(next);
@@ -8962,6 +9039,7 @@ function applyWorkshopLook() {
     document.getElementById('ms-glider-text').innerHTML = 'Hang glider &mdash; ' + actionLabel('glider') + (profile.glider ? '' : ' (locked)'); }
   saveProfile();
   refreshSetupHeader();
+  campRefreshGarage();
 }
 // The little side-on picture of the 80cc for the bike row
 function drawBikeThumb(bodyHex = 0xff6b35) {
@@ -9145,23 +9223,35 @@ function playEngineRev() {
 }
 // The mission-start line, spoken with the browser's voice (Microsoft David if the device has it) and shown as a caption while it plays
 let captionEl = null, captionTimer = 0;
-function showCaption(text, ms) {
+function showCaption(text, ms, who) {
   if (!captionEl) { captionEl = document.createElement('div'); captionEl.style.cssText = 'position:fixed;left:50%;bottom:12%;transform:translateX(-50%);max-width:80vw;padding:10px 22px;border-radius:10px;background:rgba(0,0,0,0.65);color:#fff;font:600 26px Calibri,Segoe UI,sans-serif;text-align:center;pointer-events:none;z-index:150;transition:opacity 0.3s;opacity:0'; document.body.appendChild(captionEl); }
-  captionEl.textContent = text; captionEl.style.opacity = 1;
+  captionEl.className = 'radio-caption';
+  captionEl.innerHTML = (who ? '<b class="rc-who">' + VOICES[who].name + '</b>' : '') + text.replace(/</g, '&lt;'); captionEl.style.opacity = 1;
   clearTimeout(captionTimer); captionTimer = setTimeout(hideCaption, ms);
 }
 function hideCaption() { clearTimeout(captionTimer); if (captionEl) captionEl.style.opacity = 0; }
-function speakLine(text, spoken, then) {
+// Who talks on the radio: the name on the caption and how their voice is picked and pitched
+const VOICES = {
+  rosie: { name: 'ROSIE', pick: [/zira|samantha|female|susan|hazel|aria|jenny|karen|moira|tessa|victoria/i], pitch: 1.05, rate: 0.97 },
+  pike:  { name: 'PIKE', pick: [/david|daniel|male|guy|mark|alex|fred/i], pitch: 0.78, rate: 0.92 },
+  clan:  { name: 'CLAN', pick: [/david|mark|male|guy|alex|fred/i], pitch: 0.55, rate: 0.9 },
+  sable: { name: 'SABLE', pick: [/zira|samantha|female|susan|hazel|aria|jenny|karen/i], pitch: 0.75, rate: 0.95 },
+  lynx:  { name: 'THE LYNX', pick: [/david|daniel|mark|male|guy|alex|fred/i], pitch: 0.5, rate: 0.85 },
+};
+function speakLine(text, spoken, then, who = 'rosie') {
   dbgLog('NARRATOR: "' + text + '"');
-  showCaption(text, 4500);
+  if (!VOICES[who]) who = 'rosie';
+  playRadioSquelch();
+  showCaption(text, 4500, who);
   let done = false;
   const next = () => { if (done) return; done = true; clearTimeout(captionTimer); captionTimer = setTimeout(then ? () => then() : hideCaption, then ? 350 : 600); };
   try {
     if (!window.speechSynthesis || audio.muted) { setTimeout(next, 2600); return; }
     const voices = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang));
     const u = new SpeechSynthesisUtterance(spoken || text);
-    u.voice = voices.find(v => /david/i.test(v.name)) || voices.find(v => /^en-US/i.test(v.lang)) || voices[0] || null;
-    u.pitch = 0.95; u.rate = 0.95; u.volume = clamp(volume.master / 100, 0, 1);
+    const V = VOICES[who];
+    u.voice = voices.find(v => V.pick[0].test(v.name)) || voices.find(v => /^en-US/i.test(v.lang)) || voices[0] || null;
+    u.pitch = V.pitch; u.rate = V.rate; u.volume = clamp(volume.master / 100, 0, 1);
     u.onend = next;
     speechSynthesis.cancel(); speechSynthesis.speak(u);
     setTimeout(next, 8000);       // if the browser never reports the end
@@ -9175,7 +9265,14 @@ function missionBriefing() {
     if (game.mission && !game.paused) speakLine('Press ' + key + ' to shoot now', 'Press ' + key + ' to shoot now.');
   });
 }
+// START: the story card first (Enter or a click moves on), then the engine rev and the fade into the mission
 function startMissionFromWorkshop() {
+  if (workshop.starting || !profile.name || workshop.carding) return;
+  const m = MISSIONS[workshop.mIdx || 0];
+  if (m.card) { workshop.carding = true; campShowCard(m.card, () => { workshop.carding = false; startMissionGo(); }); return; }
+  startMissionGo();
+}
+function startMissionGo() {
   if (workshop.starting || !profile.name) return;
   workshop.starting = true;
   fileMusic.hush = true;
@@ -9186,9 +9283,10 @@ function startMissionFromWorkshop() {
   setTimeout(() => {
     // the loadout for this mission: the starter 80cc, one forward 9mm gun and the chosen jacket (none of it is saved)
     const L = MISSION_LOADOUT;
-    for (const k in bikeChecks) bikeChecks[k].checked = k === 'b80';
-    player.bike = BIKES.b80;
-    setBikeDefaultGear('b80');
+    const bk = campBikeChoice();                                            // the 80cc, or the 125 once you have won it
+    for (const k in bikeChecks) bikeChecks[k].checked = k === bk;
+    player.bike = BIKES[bk];
+    setBikeDefaultGear(bk);
     resetMissionGuns();
     setJacketColor(player, L.jacket); document.getElementById('bs-jacket').value = L.jacket;
     setJacketLogo(player, L.logo); document.getElementById('bs-logo').value = L.logo;
@@ -9259,10 +9357,1622 @@ function frameBody(frameTime, realSeconds, now, draw) {
   const clockStr = clockText(sky.dayT);
   if (clockEl.textContent !== clockStr) { clockEl.textContent = clockStr; if (game.page === 'settings') syncTimeControls(); }
   updateCrosshair();
+  campUiFrame();
+  if (CAMP.spinners) for (const h of CAMP.spinners) h.rotation.z += frameTime * 1.3;
   updateTouchControls();
   if (draw) { if (game.workshop) renderWorkshop(now); else renderMainScene(); }
 }
 
+
+// ==== CAMPAIGN BEGIN
+/* ============================================================================
+   CAMPAIGN
+   ----------------------------------------------------------------------------
+   The story missions after Mission 1. Every mission is data plus a small script:
+     { id, name, blurb, level, time, act, card: [story lines], setup(M), step(M), music(M) }
+   setup() builds the mission's props, targets and riders; step() runs every fixed step and moves the
+   story on through M.phase. The pieces they share are here:
+     * props      : boxes, cylinders and cones, optionally solid (CAMP_OBS) or rideable (CAMP_DECKS)
+     * targets    : things with health that bullets hit (masts, generators, trucks, gun nests), each on a team
+     * gunners    : targets that turn and shoot (a sandbag nest, Sable on her gantry)
+     * vehicles   : trucks that drive a path at a set speed (escorts and convoys)
+     * riders     : clan riders and co-op wingmen, using the same AI as the warehouse clan
+     * scrap      : every wreck drops a crate; scrap buys parts in Rosie's garage
+     * the HUD    : the objective box, markers over targets and the scrap count
+   Teams: 'coop' (you, Pike, the town) and 'clan'. Bullets never hurt their own team.
+   ========================================================================== */
+
+// ---- Teams, foes and the player's parts --------------------------------------------------------
+function riderTeam(r) {
+  if (!r) return null;
+  if (r.team) return r.team;
+  if (r === player) return 'coop';
+  return r.ai && r.ai.hostile ? 'clan' : null;
+}
+// What an AI rider is fighting right now: something with { pos, vel, crashed } (the player's state by default)
+function aiFoe(rider) {
+  const f = rider.ai && rider.ai.foe;
+  if (f && !f.crashed && !(f.gone && f.gone())) return f;
+  return player.state;
+}
+function playerMaxHealth() { return player.maxHealth || GUN.maxHealth; }
+function gripFor(rider, g) {
+  const k = rider.gripMul || 1;
+  if (k === 1) return g;
+  return { staticMu: g.staticMu * k, kineticMu: g.kineticMu * k, slick: g.slick };
+}
+CALIBERS.hunter = { id: 'hunter', name: "Sable's Rifle", color: [1.0, 0.42, 0.18], damage: 7, speed: 1.35, tracer: 2.6, semi: true, mag: 6, reserves: 8 };
+
+// ---- Ground: palettes for the new levels, and the colour of the pads under buildings ----------
+TERRAIN_PALETTES.quarry = {
+  grassLow: new THREE.Color(0x8a5a3a), grassHigh: new THREE.Color(0x9b6a44), dirt: new THREE.Color(0xa8714a),
+  rock: new THREE.Color(0x7d3f28), snow: new THREE.Color(0xffffff),
+};
+TERRAIN_PALETTES.snow = {
+  grassLow: new THREE.Color(0xdfe6ee), grassHigh: new THREE.Color(0xeef3f8), dirt: new THREE.Color(0x9aa3ad),
+  rock: new THREE.Color(0x5a5f66), snow: new THREE.Color(0xf4f7fb),
+};
+const PAD_COLORS = { dirt: new THREE.Color(0x9c7a55), asphalt: new THREE.Color(0x3b3c3f), concrete: new THREE.Color(0x76777a) };
+function campPadColor(x, z) {
+  const pads = LEVEL_PADS[currentLevel.id];
+  for (const pd of pads) {
+    const d = Math.hypot(x - pd.x, z - pd.z); if (d > pd.r + 10) continue;
+    const k = 1 - smoothstep01((d - pd.r + 18) / 28);
+    const m = 0.9 + 0.2 * hash2D(Math.floor(x * 0.4), Math.floor(z * 0.4));
+    tempColor.lerp(PAD_COLORS[pd.color] || PAD_COLORS.dirt, 0.92 * k); tempColor.r *= m; tempColor.g *= m; tempColor.b *= m;
+  }
+  if (currentLevel.id === 'wavy') {                     // the dry creek bed and the railway embankment
+    const c = creekDist(x, z); if (c < 22) tempColor.lerp(PAD_COLORS.dirt, 0.8 * (1 - smoothstep01((c - 10) / 12)));
+    const r = railDist(x, z); if (r < 9) tempColor.lerp(_ballast, 0.85 * (1 - smoothstep01((r - 5) / 4)));
+  }
+  if (currentLevel.id === 'pass') {
+    const d = Math.abs(x - passRoadX(z)); if (d < 12) tempColor.lerp(PAD_COLORS.dirt, 0.65 * (1 - smoothstep01((d - 7) / 5)));
+  }
+}
+const _ballast = new THREE.Color(0x6b625a);
+LEVEL_PADS.pass = [];
+LEVEL_PADS.quarry = [];
+
+// ---- Wavy Hills additions: a dry creek and an old railway embankment, both pressed into the ground ----
+const CREEK = [[-2600, -300], [-1900, 400], [-1500, 1100], [-1150, 1500], [-700, 1950], [-100, 2350], [600, 2700], [1500, 2900]];
+const RAIL = [[-3200, 2100], [-1600, 1500], [-400, 1050], [700, 700], [2200, 300], [3400, 100]];
+function polyDist(P, x, z) {
+  let best = 1e9;
+  for (let i = 0; i < P.length - 1; i++) {
+    const ax = P[i][0], az = P[i][1], bx = P[i + 1][0], bz = P[i + 1][1], dx = bx - ax, dz = bz - az;
+    const t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1), d = Math.hypot(x - ax - dx * t, z - az - dz * t);
+    if (d < best) best = d;
+  }
+  return best;
+}
+const creekDist = (x, z) => polyDist(CREEK, x, z);
+const railDist = (x, z) => polyDist(RAIL, x, z);
+function wavyHillsCampaign(x, z) {
+  let h = padHeight(wavyHillsHeight, LEVEL_PADS.wavy, x, z);
+  const c = creekDist(x, z);
+  if (c < 40) h -= 9 * (1 - smoothstep01((c - 9) / 31));                          // the creek: a flat sandy bed about 18 wide with sloping banks
+  const r = railDist(x, z);
+  if (r < 30 && c > 34) h += 5 * (1 - smoothstep01((r - 5) / 25));                // the embankment, cut where it crosses the creek (a trestle spans the gap)
+  return h;
+}
+
+// ---- Red Quarry: an open pit of spiral benches with one straight haul ramp, in a plateau of red rock ----
+const QY = { R0: 900, R1: 230, bw: 95, bh: 16, rampAng: -Math.PI / 2, rampHalf: 0.16, wall: 0.2 };
+QY.k = QY.bh / QY.bw;
+function quarryHeight(x, z) {
+  const r = Math.hypot(x, z), th = Math.atan2(z, x);
+  const n1 = smoothNoise(x * 0.004 + 3, z * 0.004 - 7), n2 = smoothNoise(x * 0.012 - 11, z * 0.012 + 5);
+  let out = 6 + 14 * n1 + 4 * n2 + Math.max(0, r - 1700) * 0.22 + Math.max(0, r - 2600) * 0.35;   // the plateau, rising to hills far off
+  for (const [hx, hz, hh, hr] of [[1150, 250, 34, 120], [-1050, 520, 28, 110], [380, 1120, 40, 140]]) {   // spoil heaps beside the rim, to launch off
+    const d = Math.hypot(x - hx, z - hz); if (d < hr) out += hh * (1 - (d / hr) ** 1.6);
+  }
+  if (r >= QY.R0) return out;
+  const rimBlend = smoothstep01((QY.R0 - r) / 40);
+  const depth = QY.k * (QY.R0 - Math.max(r, QY.R1));
+  const u = (QY.R0 - r) / QY.bw + th / (Math.PI * 2), f = u - Math.floor(u);
+  let dang = Math.abs(wrapAngle(th - QY.rampAng));
+  const ramp = 1 - smoothstep01((dang - QY.rampHalf) / 0.12);                     // 1 on the haul ramp, where the benches give way to a straight slope
+  const w = QY.wall + (1 - QY.wall) * ramp;
+  const st = clamp((f - 1 + w) / w, 0, 1), S = st * st * (3 - 2 * st);
+  const p = QY.bh * f - QY.bh * (S + (st - S) * ramp);                             // periodic in u: flat bench, then a steep face
+  const fade = smoothstep01((QY.R0 - r) / QY.bw) * smoothstep01((r - QY.R1 + 20) / 60);
+  const pit = -depth + p * fade;
+  return out * (1 - rimBlend) + (out - 6 - 14 * n1 * 0.5 + pit) * rimBlend;
+}
+function quarryShade(height, x, z) {
+  const band = 0.5 + 0.5 * Math.sin(height * 0.55 + smoothNoise(x * 0.02, z * 0.02) * 2);     // layered strata on the bench faces
+  tempColor.multiplyScalar(0.86 + 0.18 * band);
+  const r = Math.hypot(x, z);
+  if (r < QY.R1 + 10) tempColor.lerp(PAD_COLORS.dirt, 0.35);
+}
+
+// ---- Snowline Pass: a road climbing a snowy valley, a gorge with a timber bridge, and an avalanche gallery ----
+const PASS = { gorgeZ: 700, gorgeHalf: 60, bridgeHalf: 90, roadHalf: 9, z0: -2450, z1: 2450 };
+function passRoadX(z) {
+  const k = smoothstep01((Math.abs(z - PASS.gorgeZ) - 120) / 220);               // straight across the gorge
+  return (260 * Math.sin(z * 0.0011) + 70 * Math.sin(z * 0.0043 + 1)) * k + 260 * Math.sin(PASS.gorgeZ * 0.0011) * (1 - k);
+}
+const passRoadY = z => 40 + z * 0.045;
+function passHeight(x, z) {
+  const rx = passRoadX(z), d = Math.abs(x - rx), base = passRoadY(z);
+  const n = smoothNoise(x * 0.003 + 9, z * 0.003 - 4), n2 = smoothNoise(x * 0.011, z * 0.011);
+  let h = base + 2 * n2 * smoothstep01((d - 14) / 20);
+  h += Math.max(0, d - 70) * (0.55 + 0.25 * n) + Math.max(0, d - 400) * 0.6 + 80 * n * smoothstep01((d - 120) / 300);   // valley walls
+  const g = Math.abs(z - PASS.gorgeZ);
+  if (g < PASS.gorgeHalf + 40) h -= 260 * (1 - smoothstep01((g - PASS.gorgeHalf + 25) / 65));      // the gorge
+  if (z < PASS.z0) h += (PASS.z0 - z) * 0.6; if (z > PASS.z1) h += (z - PASS.z1) * 0.6;
+  return h;
+}
+
+// ---- Rideable decks (bridges, platforms) -------------------------------------------------------
+function campDeckSurface(x, z, refY) {
+  let best = -1e9;
+  for (const d of CAMP_DECKS) {
+    if (d.off || x < d.x0 || x > d.x1 || z < d.z0 || z > d.z1) continue;
+    const y = d.y(x, z);
+    if (refY > y - 2.5 && y > best) best = y;                        // only when you are on it or above it (you can ride underneath)
+  }
+  return best;
+}
+function campHazardGrip(x, z) {
+  for (const h of CAMP_HAZ) if ((x - h.x) ** 2 + (z - h.z) ** 2 < h.r * h.r) return OIL_GRIP;
+  return null;
+}
+const OIL_GRIP = { staticMu: 0.22, kineticMu: 0.14, slick: true };
+
+// ---- Prop kit ------------------------------------------------------------------------------------
+// Everything a mission builds goes in CAMP.group (thrown away when the mission ends); a level's own
+// buildings go in that level's group and stay. Solid props add a collider to the matching list.
+const CAMP = { group: new THREE.Group(), levelGroups: {}, levelObs: {}, obs: [], decks: [], targets: [], gunners: [], vehicles: [], scrap: [], lights: [], fires: [], M: null, mats: {} };
+scene.add(CAMP.group);
+function campMat(color, rough = 0.85, metal = 0, extra) {
+  const key = color + ':' + rough + ':' + metal + (extra ? ':' + extra : '');
+  if (!CAMP.mats[key]) CAMP.mats[key] = extra === 'glow' ? new THREE.MeshBasicMaterial({ color }) : new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
+  return CAMP.mats[key];
+}
+// A builder that puts meshes into one group and colliders into one list, with y measured from the ground
+function propKit(group, obsList, hf) {
+  const K = {
+    group, obs: obsList, h: hf || ((x, z) => currentLevel.height(x, z)),
+    add(m, cast = true) { m.castShadow = cast; m.receiveShadow = true; group.add(m); return m; },
+    // a box with its base on the ground at (x, z) + y; solid adds an axis-aligned collider (rotY must be 0 or 90 degrees for that)
+    box(w, h, d, color, x, z, y = 0, o = {}) {
+      const gy = o.abs ? 0 : K.h(x, z);
+      const m = K.add(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), o.mat || campMat(color, o.rough, o.metal, o.glow ? 'glow' : undefined)), o.cast !== false);
+      m.position.set(x, gy + y + h / 2, z); if (o.rotY) m.rotation.y = o.rotY;
+      if (o.solid) { const sw = o.rotY && Math.abs(Math.sin(o.rotY)) > 0.7 ? d : w, sd = o.rotY && Math.abs(Math.sin(o.rotY)) > 0.7 ? w : d; obsList.push({ x0: x - sw / 2, x1: x + sw / 2, z0: z - sd / 2, z1: z + sd / 2, y0: gy + y - 1, y1: gy + y + h }); }
+      return m;
+    },
+    cyl(rt, rb, h, color, x, z, y = 0, o = {}) {
+      const gy = o.abs ? 0 : K.h(x, z);
+      const m = K.add(new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, o.seg || 14, 1, !!o.open), o.mat || campMat(color, o.rough, o.metal, o.glow ? 'glow' : undefined)), o.cast !== false);
+      m.position.set(x, gy + y + h / 2, z); if (o.rotX) m.rotation.x = o.rotX; if (o.rotZ) m.rotation.z = o.rotZ; if (o.rotY) m.rotation.y = o.rotY;
+      if (o.solid) obsList.push({ r: Math.max(rt, rb), x, z, y0: gy + y - 1, y1: gy + y + h });
+      return m;
+    },
+    cone(r, h, color, x, z, y = 0, o = {}) {
+      const gy = o.abs ? 0 : K.h(x, z);
+      const m = K.add(new THREE.Mesh(new THREE.ConeGeometry(r, h, o.seg || 4, 1), o.mat || campMat(color, o.rough)), o.cast !== false);
+      m.position.set(x, gy + y + h / 2, z); if (o.rotY) m.rotation.y = o.rotY;
+      if (o.solid) obsList.push({ r: r * 0.8, x, z, y0: gy + y - 1, y1: gy + y + h });
+      return m;
+    },
+    // a flat sign or banner, its texture drawn by draw(ctx, w, h)
+    sign(w, h, draw, x, z, y, rotY = 0, o = {}) {
+      const c = document.createElement('canvas'); c.width = o.cw || 256; c.height = o.ch || Math.round(256 * h / w); draw(c.getContext('2d'), c.width, c.height);
+      const t = new THREE.CanvasTexture(c); t.anisotropy = 4;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: t, roughness: 0.9, side: THREE.DoubleSide, transparent: !!o.transparent }));
+      m.position.set(x, (o.abs ? 0 : K.h(x, z)) + y, z); m.rotation.y = rotY; K.add(m, false); return m;
+    },
+    // a solid post-and-rail fence between two points
+    fence(x0, z0, x1, z1, color = 0x6b4a2c) {
+      const L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(L / 6)), a = Math.atan2(x1 - x0, z1 - z0);
+      for (let i = 0; i <= n; i++) { const x = x0 + (x1 - x0) * i / n, z = z0 + (z1 - z0) * i / n; K.box(0.35, 2.2, 0.35, color, x, z, 0); }
+      for (let i = 0; i < n; i++) {
+        const xa = x0 + (x1 - x0) * i / n, za = z0 + (z1 - z0) * i / n, xb = x0 + (x1 - x0) * (i + 1) / n, zb = z0 + (z1 - z0) * (i + 1) / n;
+        const ya = K.h(xa, za), yb = K.h(xb, zb);
+        for (const hy of [0.9, 1.8]) { const m = K.add(new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.25, L / n), campMat(color))); m.position.set((xa + xb) / 2, (ya + yb) / 2 + hy, (za + zb) / 2); m.rotation.y = a; m.rotation.x = -Math.atan2(yb - ya, L / n); }
+      }
+    },
+    // a lamp: a glowing bulb plus a real point light (kept to a handful)
+    lamp(x, z, y, color = 0xffc070, power = 1.2, dist = 60, o = {}) {
+      const gy = o.abs ? 0 : K.h(x, z);
+      const b = K.add(new THREE.Mesh(new THREE.SphereGeometry(o.size || 0.35, 10, 8), campMat(color, 1, 0, 'glow')), false); b.position.set(x, gy + y, z);
+      if (o.noLight) return b;
+      const l = new THREE.PointLight(color, power, dist, 2); l.position.set(x, gy + y, z); group.add(l); CAMP.lights.push(l); return b;
+    },
+  };
+  return K;
+}
+// A burning fire (bonfire, barrel, wreck): flames and smoke puffed from step to step
+function addFire(x, y, z, size = 1, light = true) {
+  const f = { x, y, z, size, t: Math.random() * 10 };
+  if (light && CAMP.fires.filter(q => q.light).length < 4) { f.light = new THREE.PointLight(0xff8a3a, 1.4 * size, 40 * size, 2); f.light.position.set(x, y + 1.5, z); CAMP.group.add(f.light); }
+  CAMP.fires.push(f); return f;
+}
+function stepFires() {
+  const cam = camera.position;
+  for (const f of CAMP.fires) {
+    f.t += FIXED_STEP;
+    if (f.light) f.light.intensity = (1.2 + 0.35 * Math.sin(f.t * 17) + 0.2 * Math.sin(f.t * 41)) * f.size;
+    if ((f.x - cam.x) ** 2 + (f.z - cam.z) ** 2 > 500 * 500) continue;
+    if (Math.random() < 0.22 * f.size) spawnPuffs(f.x + (Math.random() - 0.5) * f.size, f.y + 0.4, f.z + (Math.random() - 0.5) * f.size, 1, 'flame');
+    if (Math.random() < 0.06 * f.size) spawnPuffs(f.x, f.y + 1.5 * f.size, f.z, 1, 'bsmoke');
+  }
+}
+
+// ---- Targets: anything with health a bullet can hit ----------------------------------------------
+// { name, team, x, y, z (centre), hx, hy, hz (half sizes), hp, maxHp, mesh (group to hide or wreck), onDestroy, marker, solid }
+function addTarget(o) {
+  const t = Object.assign({ team: 'clan', hp: 10, alive: true, hx: 2, hy: 2, hz: 2, marker: true }, o);
+  t.maxHp = t.maxHp || t.hp;
+  CAMP.targets.push(t); CAMP_TARGETS.push(t);
+  if (t.solid) { t.ob = { x0: t.x - t.hx, x1: t.x + t.hx, z0: t.z - t.hz, z1: t.z + t.hz, y0: t.y - t.hy - 1, y1: t.y + t.hy }; CAMP.obs.push(t.ob); rebuildCampObs(); }
+  return t;
+}
+// The slab test: where along the segment (x0,y0,z0)+(dx,dy,dz)*t, 0..1, does it first enter a target the shooter may hit
+function campSegmentHit(x0, y0, z0, dx, dy, dz, owner) {
+  const ot = riderTeam(owner);
+  let best = null, bt = 2;
+  for (const T of CAMP_TARGETS) {
+    if (!T.alive || T.team === ot || T.invulnerable === 'quiet') continue;
+    if (ot === null && T.team === 'coop') continue;
+    const lo = [T.x - T.hx, T.y - T.hy, T.z - T.hz], hi = [T.x + T.hx, T.y + T.hy, T.z + T.hz], o = [x0, y0, z0], d = [dx, dy, dz];
+    let tn = 0, tf = 1, ok = true;
+    for (let a = 0; a < 3 && ok; a++) {
+      if (Math.abs(d[a]) < 1e-9) { if (o[a] < lo[a] || o[a] > hi[a]) ok = false; continue; }
+      let t1 = (lo[a] - o[a]) / d[a], t2 = (hi[a] - o[a]) / d[a]; if (t1 > t2) { const q = t1; t1 = t2; t2 = q; }
+      tn = Math.max(tn, t1); tf = Math.min(tf, t2); if (tn > tf) ok = false;
+    }
+    if (ok && tn < bt) { bt = tn; best = T; }
+  }
+  return best ? { t: bt, target: best } : null;
+}
+function campDamage(T, shooter, amount, hx, hy, hz) {
+  spawnPuffs(hx, hy, hz, 3, 'spark');
+  if (T.invulnerable) { if (shooter === player && T.onArmor) T.onArmor(); return; }
+  T.hp = Math.max(0, T.hp - amount); T.hitAt = performance.now();
+  if (shooter === player) playHitPing(T.hp <= 0);
+  if (T.onHit) T.onHit(T, shooter);
+  if (T.hp <= 0) destroyTarget(T);
+}
+function destroyTarget(T, quiet) {
+  if (!T.alive) return;
+  T.alive = false;
+  if (T.ob) { const i = CAMP.obs.indexOf(T.ob); if (i >= 0) CAMP.obs.splice(i, 1); rebuildCampObs(); }
+  if (!quiet) {
+    const s = Math.max(1, (T.hx + T.hy + T.hz) / 4);
+    spawnPuffs(T.x, T.y, T.z, Math.round(30 * s), 'blast'); spawnPuffs(T.x, T.y, T.z, Math.round(20 * s), 'flame'); spawnPuffs(T.x, T.y, T.z, 14, 'spark');
+    if (s > 2) { spawnFlash(T.x, T.y + 1, T.z); spawnShockwave(T.x, T.z, 50, 70 * Math.min(2, s / 2), 3); }
+    playWreckBoom(T.x, T.y, T.z);
+    if (T.burn !== false) addFire(T.x, T.y - T.hy + 0.3, T.z, Math.min(2.5, s * 0.8), s > 1.5);
+  }
+  if (T.mesh) { if (T.wreck) T.wreck(T); else T.mesh.visible = false; }
+  if (T.scrap && !quiet) dropScrap(T.x, T.z, T.scrap);
+  botEvent('mission', 'target destroyed: ' + T.name);
+  if (T.onDestroy) T.onDestroy(T);
+}
+// Darkens a destroyed prop and tips it over a little, instead of hiding it
+function charWreck(T) {
+  T.mesh.traverse(o => { if (o.isMesh) { o.material = campMat(0x1c1a18, 1); } });
+  T.mesh.rotation.z += (Math.random() - 0.5) * 0.25; T.mesh.position.y -= T.hy * 0.25;
+}
+
+// ---- Gunners: targets that turn and fire at the nearest co-op rider in range ------------------
+// A gunner is a target plus a stand-in "rider" that spawnBullet can fire from.
+function addGunner(o) {
+  const T = addTarget(Object.assign({ name: 'gun nest', hp: 18, hx: 1.6, hy: 1.4, hz: 1.6, scrap: 3 }, o));
+  const gr = { state: { pos: new THREE.Vector3(T.x, T.y - 0.6, T.z), vel: new THREE.Vector3(), pitch: 0, yaw: 0, roll: 0, crashed: false },
+    ai: { hostile: true }, team: T.team, gunCal: [o.cal || CALIBERS.w762, o.cal || CALIBERS.w762, CALIBERS.w762], gunOn: [true, false, false],
+    spread: o.spread || 0.006, fireRate: o.rate || 7, flash: [0, 0, 0], gunCharge: [1, 1, 1], volley: 0, range: o.range || 260, burst: Math.floor(Math.random() * 300), isGunner: true, T };
+  T.gunner = gr; CAMP.gunners.push(gr);
+  return T;
+}
+function stepGunners() {
+  for (const g of CAMP.gunners) {
+    if (!g.T.alive) continue;
+    const s = g.state; s.pos.set(g.T.x, g.T.y - 0.6, g.T.z);
+    let foe = null, fd = g.range;
+    for (const r of [player].concat(aiRiders)) {
+      if (!r.state || r.state.crashed || r.dead || riderTeam(r) === g.team || riderTeam(r) === null) continue;
+      const d = Math.hypot(r.state.pos.x - s.pos.x, r.state.pos.y - s.pos.y, r.state.pos.z - s.pos.z); if (d < fd) { fd = d; foe = r; }
+    }
+    if (g.T.head) g.T.head.rotation.y = s.yaw;
+    if (!foe) continue;
+    const fs = foe.state, k = bulletWorldScale, lead = fd / (GUN.muzzleSpeed * g.gunCal[0].speed);
+    const ax = fs.pos.x - s.pos.x + fs.vel.x * k * lead, az = fs.pos.z - s.pos.z + fs.vel.z * k * lead;
+    const ay = fs.pos.y + 0.9 - (s.pos.y + 1.1) + fs.vel.y * k * lead + 0.5 * GUN.gravity * lead * lead;
+    s.yaw = Math.atan2(ax, az);
+    g.burst = (g.burst + 1) % stepsFor(260);
+    if (g.burst > stepsFor(110)) continue;                                        // short bursts, then a pause
+    const speed = Math.hypot(fs.vel.x, fs.vel.z) * k;
+    g.spread = Math.min(0.05, (g.baseSpread || (g.baseSpread = g.spread)) + 0.0001 * speed);
+    g.aimDir = _hAim.set(ax, ay, az).normalize();
+    if (g.gunCal[0].semi) {
+      g.gunCharge[0] += g.fireRate * FIXED_STEP; if (g.gunCharge[0] >= 1) { g.gunCharge[0] = 0; spawnBullet(g, 0); playGunSoundAt(s.pos, g.gunCal[0]); }
+    } else {
+      g.gunCharge[0] += g.fireRate * FIXED_STEP;
+      while (g.gunCharge[0] >= 1) { g.gunCharge[0] -= 1; spawnBullet(g, 0); g.sfx = ((g.sfx || 0) + 1) % 3; if (!g.sfx) playGunSoundAt(s.pos, g.gunCal[0]); }
+    }
+    g.flash[0] = 0;
+  }
+}
+function playGunSoundAt(pos, cal) {
+  const p = player.state.pos, level = 0.55 * (1 - Math.min(1, Math.hypot(pos.x - p.x, pos.y - p.y, pos.z - p.z) / 340));
+  if (level > 0.03) playGunSound(level, 0, cal);
+}
+// A sandbag nest with a gun on a tripod and a gunner in clan colours
+function buildGunNest(K, x, z, y = 0, o = {}) {
+  const g = new THREE.Group(); const gy = (o.abs ? 0 : K.h(x, z)) + y;
+  g.position.set(x, gy, z); K.group.add(g);
+  const bag = campMat(0x8b7a55, 1);
+  for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; if (Math.abs(wrapAngle(a - (o.open || 0))) < 0.4) continue; const m = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.55, 0.8), bag); m.position.set(Math.cos(a) * 2.3, 0.3 + (i % 2) * 0.04, Math.sin(a) * 2.3); m.rotation.y = -a + Math.PI / 2; m.castShadow = true; g.add(m); const m2 = m.clone(); m2.position.y += 0.55; m2.rotation.y += 0.3; g.add(m2); }
+  const head = new THREE.Group(); head.position.y = 0.2; g.add(head);
+  const leg = campMat(0x2b2b2b, 0.5, 0.6);
+  for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.3, 6), leg); const a = i * 2.1; m.position.set(Math.cos(a) * 0.35, 0.6, Math.sin(a) * 0.35); m.rotation.set(Math.sin(a) * 0.35, 0, -Math.cos(a) * 0.35); g.add(m); }
+  const gun = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 2.2), leg); gun.position.set(0, 1.2, 0.6); head.add(gun);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.8, 0.4), campMat(0x1c1c22)); body.position.set(0, 1.0, -0.6); head.add(body);
+  const helm = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), campMat(0x7a1010, 0.4)); helm.position.set(0, 1.62, -0.6); head.add(helm);
+  const T = addGunner(Object.assign({ x, y: gy + 1.2, z, mesh: g, wreck: charWreck }, o.target || {}));
+  T.head = head;
+  return T;
+}
+
+// ---- Scrap: every wreck drops a crate; ride through it to collect -------------------------------
+function dropScrap(x, z, n) {
+  const y = getTerrainHeight(x, z);
+  const g = new THREE.Group(); g.position.set(x, y + 1.1, z); CAMP.group.add(g);
+  const crate = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.0, 1.0), campMat(0x7a5a30, 0.9)); g.add(crate);
+  const band = new THREE.Mesh(new THREE.BoxGeometry(1.34, 0.18, 1.04), campMat(0xd9a521, 0.4, 0.6)); g.add(band);
+  const glow = new THREE.Mesh(new THREE.RingGeometry(1.3, 1.6, 24), new THREE.MeshBasicMaterial({ color: 0xffc94a, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }));
+  glow.rotation.x = -Math.PI / 2; glow.position.y = -0.95; g.add(glow);
+  CAMP.scrap.push({ x, y: y + 1.1, z, n, g, ph: Math.random() * 6, t: 0 });
+}
+function stepScrap() {
+  const ps = player.state; if (!ps) return;
+  const t = performance.now() / 1000;
+  for (let i = CAMP.scrap.length - 1; i >= 0; i--) {
+    const c = CAMP.scrap[i];
+    c.g.rotation.y = t * 1.4 + c.ph; c.g.position.y = c.y + Math.sin(t * 2.2 + c.ph) * 0.15;
+    if (ps.crashed) continue;
+    const dx = ps.pos.x - c.x, dz = ps.pos.z - c.z, dy = ps.pos.y + 0.8 - c.y;
+    if (dx * dx + dz * dz + dy * dy < 4.2 * 4.2) {
+      CAMP.scrap.splice(i, 1); CAMP.group.remove(c.g);
+      const ms = game.mission; if (ms) { ms.scrap = (ms.scrap || 0) + c.n; }
+      playScrapPickup(); flashScrap(c.n);
+    }
+  }
+}
+function campOnWreck(rider) {
+  const ms = game.mission; if (!ms || ms.done) return;
+  if (riderTeam(rider) !== 'clan') return;
+  ms.wrecks = (ms.wrecks || 0) + 1;
+  const s = rider.state;
+  dropScrap(s.pos.x + (Math.random() - 0.5) * 3, s.pos.z + (Math.random() - 0.5) * 3, rider.ai && rider.ai.boss ? 12 : rider.scrapValue || 3);
+}
+function playScrapPickup() {
+  if (!audio.ctx || audio.muted || audio.ctx.state !== 'running') return;
+  const ctx = audio.ctx, now = ctx.currentTime, out = getAudioOut(ctx).sfx;
+  [[520, 0], [780, 0.06], [1040, 0.12]].forEach(([f, dt]) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'square'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, now + dt); g.gain.linearRampToValueAtTime(0.08, now + dt + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, now + dt + 0.14); o.connect(g); g.connect(out); o.start(now + dt); o.stop(now + dt + 0.16); });
+  const len = Math.floor(ctx.sampleRate * 0.12), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+  const src = ctx.createBufferSource(), hp = ctx.createBiquadFilter(), g = ctx.createGain(); src.buffer = buf; hp.type = 'highpass'; hp.frequency.value = 2500; g.gain.value = 0.3;
+  src.connect(hp); hp.connect(g); g.connect(out); src.start(now);
+}
+// A short burst of CB radio static before each line someone says on the radio
+function playRadioSquelch() {
+  if (!audio.ctx || audio.muted || audio.ctx.state !== 'running') return;
+  const ctx = audio.ctx, now = ctx.currentTime, out = getAudioOut(ctx).sfx;
+  const len = Math.floor(ctx.sampleRate * 0.22), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (i < len * 0.15 ? i / (len * 0.15) : Math.pow(1 - (i - len * 0.15) / (len * 0.85), 1.5));
+  const src = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), g = ctx.createGain(); src.buffer = buf; bp.type = 'bandpass'; bp.frequency.value = 1800; bp.Q.value = 0.9; g.gain.value = 0.16;
+  src.connect(bp); bp.connect(g); g.connect(out); src.start(now);
+  const o = ctx.createOscillator(), og = ctx.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(1250, now + 0.2); og.gain.setValueAtTime(0.0001, now + 0.2); og.gain.linearRampToValueAtTime(0.035, now + 0.21); og.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+  o.connect(og); og.connect(out); o.start(now + 0.2); o.stop(now + 0.32);
+}
+
+// ---- Vehicles: a truck that drives along a path of points at a set speed --------------------------
+// path: [[x, z], ...]; speed in world units a second; y from yf(x, z) (the road surface)
+function buildTruck(kind, color) {
+  const g = new THREE.Group();
+  const m = c => campMat(c, 0.7, 0.2);
+  const add = (geo, mat, x, y, z) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true; g.add(o); return o; };
+  add(new THREE.BoxGeometry(3.4, 0.5, 11), m(0x222222), 0, 1.1, 0);                                   // chassis
+  add(new THREE.BoxGeometry(3.3, 2.6, 2.8), m(color), 0, 2.6, 4.0);                                   // cab
+  add(new THREE.BoxGeometry(3.0, 0.9, 0.1), campMat(0x9fd3ff, 0.1, 0.3), 0, 3.2, 5.42);               // windscreen
+  add(new THREE.BoxGeometry(3.4, 0.7, 0.3), m(0xbfbfbf), 0, 1.3, 5.6);                                // bumper
+  for (const sx of [-1.05, 1.05]) add(new THREE.SphereGeometry(0.22, 10, 8), campMat(0xfff3c0, 1, 0, 'glow'), sx, 1.9, 5.55);
+  if (kind === 'tanker') {
+    const tank = add(new THREE.CylinderGeometry(1.55, 1.55, 7.2, 18), m(0xc9ccd1), 0, 2.85, -1.7); tank.rotation.x = Math.PI / 2;
+    add(new THREE.BoxGeometry(0.6, 0.3, 7), m(0xb5271f), 0, 4.45, -1.7);
+  } else if (kind === 'pickup') {
+    add(new THREE.BoxGeometry(3.2, 1.1, 6), m(color), 0, 1.9, -2.2);
+    add(new THREE.BoxGeometry(3.4, 0.25, 0.25), m(0x333333), 0, 3.3, -0.4);
+  } else {
+    add(new THREE.BoxGeometry(3.3, 3.2, 7.4), m(0xd8cdb5), 0, 3.0, -1.6);
+  }
+  const wheels = [];
+  for (const z of [3.8, -0.6, -3.6]) for (const sx of [-1.5, 1.5]) { const w = add(new THREE.CylinderGeometry(0.75, 0.75, 0.5, 14), m(0x151515), sx, 0.75, z); w.rotation.z = Math.PI / 2; wheels.push(w); }
+  scene.add(g); g.userData.wheels = wheels;
+  return g;
+}
+function addVehicle(o) {
+  const v = Object.assign({ s: 0, speed: 20, stopped: false, kind: 'box', color: 0x2f5d8a, team: 'coop', hp: 60, yf: (x, z) => currentLevel.height(x, z) }, o);
+  v.mesh = buildTruck(v.kind, v.color); v.mesh.parent.remove(v.mesh); CAMP.group.add(v.mesh);
+  const P = v.path; v.cum = [0]; for (let i = 1; i < P.length; i++) v.cum.push(v.cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+  v.len = v.cum[v.cum.length - 1];
+  v.T = addTarget({ name: v.name || 'truck', team: v.team, hp: v.hp, hx: 2.2, hy: 2.2, hz: 5.5, mesh: v.mesh, marker: v.marker !== false, burn: true, wreck: T => { charWreck(T); v.dead = true; }, onDestroy: v.onDestroy, invulnerable: v.invulnerable, onArmor: v.onArmor, scrap: v.scrap });
+  v.ob = { r: 4.2, x: 0, z: 0, y0: 0, y1: 0, moving: true }; CAMP.obs.push(v.ob); rebuildCampObs();
+  v.state = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), crashed: false, gone: () => !v.T.alive };
+  CAMP.vehicles.push(v); placeVehicle(v);
+  return v;
+}
+function vehicleAt(v, s) {
+  const P = v.path; let i = 0; while (i < P.length - 2 && v.cum[i + 1] < s) i++;
+  const L = v.cum[i + 1] - v.cum[i] || 1, t = clamp((s - v.cum[i]) / L, 0, 1);
+  return { x: P[i][0] + (P[i + 1][0] - P[i][0]) * t, z: P[i][1] + (P[i + 1][1] - P[i][1]) * t, yaw: Math.atan2(P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]) };
+}
+function placeVehicle(v) {
+  const q = vehicleAt(v, v.s), q2 = vehicleAt(v, Math.min(v.len, v.s + 6)), q0 = vehicleAt(v, Math.max(0, v.s - 6));
+  const y = v.fallY !== undefined ? v.fallY : v.yf(q.x, q.z);
+  const yawT = Math.atan2(q2.x - q0.x, q2.z - q0.z);
+  v.yaw = v.yaw === undefined ? yawT : v.yaw + wrapAngle(yawT - v.yaw) * 0.08;
+  const px = v.mesh.position.x, pz = v.mesh.position.z;
+  v.mesh.position.set(q.x, y, q.z); v.mesh.rotation.y = v.yaw;
+  const yf = v.yf(q2.x, q2.z), yb = v.yf(q0.x, q0.z); if (v.fallY === undefined) v.mesh.rotation.x = -Math.atan2(yf - yb, 12) * 0.9;
+  v.state.vel.set((q.x - px) / bulletWorldScale / FIXED_STEP * 0, 0, 0);
+  v.state.vel.x = (q.x - px) / FIXED_STEP / bulletWorldScale; v.state.vel.z = (q.z - pz) / FIXED_STEP / bulletWorldScale;
+  v.state.pos.set(q.x, y + 1.6, q.z);
+  Object.assign(v.T, { x: q.x, y: y + 2.4, z: q.z });
+  v.ob.x = q.x; v.ob.z = q.z; v.ob.y0 = y - 1; v.ob.y1 = y + 4.5;
+  if (!v.T.alive) v.ob.y1 = v.ob.y0 - 10;           // a wreck no longer blocks
+}
+function stepVehicles() {
+  for (const v of CAMP.vehicles) {
+    if (v.dead) { if (v.falling) { v.fallV = (v.fallV || 0) + 40 * FIXED_STEP; v.fallY -= v.fallV * FIXED_STEP; if (v.fallY < currentLevel.height(v.mesh.position.x, v.mesh.position.z)) { v.fallY = currentLevel.height(v.mesh.position.x, v.mesh.position.z); v.falling = false; spawnPuffs(v.mesh.position.x, v.fallY + 1, v.mesh.position.z, 60, 'blast'); playWreckBoom(v.mesh.position.x, v.fallY, v.mesh.position.z); } placeVehicle(v); } continue; }
+    let sp = v.stopped ? 0 : v.speed;
+    if (v.blockAt && v.blockAt()) sp = 0;
+    v.curSpeed = (v.curSpeed || 0) + clamp(sp - (v.curSpeed || 0), -30 * FIXED_STEP, 8 * FIXED_STEP);
+    v.s = Math.min(v.len, v.s + v.curSpeed * FIXED_STEP);
+    for (const w of v.mesh.userData.wheels) w.rotation.x += v.curSpeed * FIXED_STEP / 0.75;
+    placeVehicle(v);
+    if (v.s >= v.len && !v.arrived) { v.arrived = true; if (v.onArrive) v.onArrive(v); }
+    const ps = player.state;                                               // a truck shoves a bike out of its way
+    if (ps && !ps.crashed && Math.hypot(ps.pos.x - v.ob.x, ps.pos.z - v.ob.z) < 5 && Math.abs(ps.pos.y - v.ob.y0) < 6 && v.curSpeed > 4) { ps.vel.x += Math.sin(v.yaw) * 0.5; ps.vel.z += Math.cos(v.yaw) * 0.5; }
+  }
+}
+function rebuildCampObs() {
+  CAMP_OBS.length = 0;
+  for (const o of CAMP.levelObs[currentLevel.id] || []) CAMP_OBS.push(o);
+  for (const o of CAMP.obs) CAMP_OBS.push(o);
+  CAMP_OBS_VER++;
+  CAMP_DECKS.length = 0;
+  for (const d of (CAMP.levelDecks || {})[currentLevel.id] || []) CAMP_DECKS.push(d);
+  for (const d of CAMP.decks) CAMP_DECKS.push(d);
+}
+
+// ---- Campaign riders: the clan and your wingmen, on the warehouse clan's AI --------------------------
+const PIKE_PALETTE = { bike: 0x8a6d3b, jersey: 0x9c6b3a, pants: 0x3b3226, helmet: 0xd9c9a3, backPatch: true };
+const COOP_PALETTE = { bike: 0x3f6f9e, jersey: 0x2f5d8a, pants: 0x27313d, helmet: 0xe8e1d0, backPatch: true };
+const SABLE_PALETTE = { bike: 0x2a1f2f, jersey: 0x3a1636, pants: 0x161616, helmet: 0xb32d54, backPatch: 'claws' };
+const LYNX_PALETTE = { bike: 0x0b0b0d, jersey: 0x0b0b0d, pants: 0x0b0b0d, helmet: 0xd4a017, backPatch: 'claws' };
+// o: { x, z, yaw, team, palette, bike, hp, power, job: fn(rider) -> {x, z} or null (attack), foe: fn(rider) -> state, name, scale, boss }
+function addCampRider(o) {
+  const team = o.team || 'clan';
+  const bike = o.bike || (Math.random() < 0.5 ? BIKES.b80 : BIKES.b125);
+  const base = team === 'clan' ? (bike === BIKES.b80 ? 1.05 : 0.55) : (bike === BIKES.b80 ? 1.25 : 0.72);
+  const setup = Object.assign({}, AI_CONFIG.setup, { power: AI_CONFIG.setup.power * base * (o.power || 1) });
+  const rider = createRider({ palette: o.palette || (team === 'clan' ? HOSTILE_PALETTE : COOP_PALETTE), setup, onCrash: team === 'clan' ? onHostileCrash : onCoopCrash, bike });
+  rider.team = team; rider.pwrBase = setup.power; rider.catchup = 1; rider.campName = o.name;
+  rider.ai = { target: { x: o.x, z: o.z }, speedRoll: Math.random(), wobblePhase: Math.random() * 100, stuntTimer: 0, respawnTimer: 0, stuckSteps: 0, replanCooldown: 0,
+    hostile: true, camp: true, mode: 'attack', fleeAt: 0, wreckTimer: 0, remove: false, burst: Math.floor(Math.random() * 200), breakTimer: 0, breakX: 0, breakZ: 0, circle: Math.random() < 0.5 ? 1 : -1,
+    job: o.job || null, foeFn: o.foe || null, foeT: 0 };
+  rider.caliber = CALIBERS.hostile; rider.spread = 0.0025; rider.fireRate = team === 'clan' ? 8 : 10;
+  const n = CAMP.riderN = (CAMP.riderN || 0) + 1;
+  rider.gunOn = [n % 2 === 0, n % 2 === 1]; rider.gunLink = true;
+  rider.gunCal = [CALIBERS[n % 3 ? 'w762' : 'mm9'], CALIBERS[n % 2 ? 'mm9' : 'w762'], CALIBERS.w762];
+  placeRider(rider, o.x, o.z, o.yaw || 0);
+  rider.maxHealth = rider.health = o.hp || 12;
+  if (o.scale) { rider.bossScale = o.scale; }
+  if (o.aura) addBossAura(rider);
+  if (o.boss) { rider.ai.boss = true; rider.ai.glideLine = o.glideLine; rider.ai.noRun = !!o.noRun; rider.ai.noGlide = !o.glide; if (!o.glide) rider.ai.glided = true; }
+  if (o.scrap) rider.scrapValue = o.scrap;
+  aiRiders.push(rider);
+  return rider;
+}
+function onCoopCrash(rider) {
+  rider.ai.wreckTimer = stepsFor(400);
+  botEvent('mission', 'co-op rider down: ' + (rider.campName || 'rider'));
+  const M = CAMP.M; if (M && M.onCoopDown) M.onCoopDown(rider);
+}
+// Steering for campaign riders: their job (a place to go) or, for wingmen, staying near you when nothing is close
+function campAiTarget(rider) {
+  const ai = rider.ai, s = rider.state;
+  if (--ai.foeT <= 0) { ai.foeT = stepsFor(40); ai.foe = ai.foeFn ? ai.foeFn(rider) : rider.team === 'coop' ? nearestOf(rider, 'clan', 320) : null; }
+  if (ai.job) {
+    const j = ai.job(rider);
+    if (j) { ai.target.x = j.x; ai.target.z = j.z; ai.jobBrake = !!j.brake; return true; }
+  }
+  if (rider.team === 'coop' && !(ai.foe && !ai.foe.crashed)) {          // a wingman with nobody to fight rides along beside you
+    const ps = player.state, side = (rider.id % 2 ? 1 : -1) * 14, cy = Math.cos(ps.yaw), sy = Math.sin(ps.yaw);
+    ai.target.x = ps.pos.x + sy * 18 + cy * side; ai.target.z = ps.pos.z + cy * 18 - sy * side;
+    return true;
+  }
+  return false;
+}
+// The nearest living rider (or truck, or target with a state) of a team, as a foe state
+function nearestOf(rider, team, range = 1e9) {
+  const s = rider.state; let best = null, bd = range;
+  const pool = team === 'coop' ? [player].concat(aiRiders) : aiRiders;
+  for (const r of pool) { if (r === rider || !r.state || r.dead || r.state.crashed || riderTeam(r) !== team) continue; const d = Math.hypot(r.state.pos.x - s.pos.x, r.state.pos.z - s.pos.z); if (d < bd) { bd = d; best = r.state; } }
+  return best;
+}
+// A static target as something a rider can aim at
+function targetFoe(T) { if (!T._foe) T._foe = { pos: new THREE.Vector3(T.x, T.y - 0.9, T.z), vel: new THREE.Vector3(), get crashed() { return !T.alive; } }; T._foe.pos.set(T.x, T.y - 0.9, T.z); return T._foe; }
+const liveClan = () => aiRiders.filter(r => r.team === 'clan' && !r.dead && !r.state.crashed);
+const allClanDown = () => !aiRiders.some(r => r.team === 'clan' && !r.dead && !r.state.crashed);
+
+// ---- The running mission --------------------------------------------------------------------------
+// M: { m (the mission), ms (game.mission), phase, t (steps since start), data, objs: [{ text, done }], timer (seconds left or null) }
+function campClear() {
+  const M = CAMP.M; CAMP.M = null;
+  if (M && M.m.cleanup) M.m.cleanup(M);
+  for (let i = CAMP.group.children.length - 1; i >= 0; i--) {
+    const o = CAMP.group.children[i]; CAMP.group.remove(o);
+    o.traverse(c => { if (c.geometry) c.geometry.dispose(); if (c.material && c.material.map) { c.material.map.dispose(); c.material.dispose(); } });
+  }
+  CAMP.targets.length = 0; CAMP_TARGETS.length = 0; CAMP.gunners.length = 0; CAMP.vehicles.length = 0; CAMP.scrap.length = 0; CAMP.fires.length = 0; CAMP.lights.length = 0;
+  CAMP.obs.length = 0; CAMP.decks.length = 0; CAMP_HAZ.length = 0; CAMP.riderN = 0;
+  for (const k in CAMP.levelHide || {}) CAMP.levelHide[k].visible = true;
+  rebuildCampObs();
+  campHud.root.style.display = 'none';
+  player.powerMul = 1; player.gripMul = 1; player.maxHealth = undefined; player.slowUntil = 0;
+}
+function campStart(m) {
+  const ms = game.mission;
+  const M = { m, ms, phase: 'start', t: 0, data: {}, objs: [], timer: null, marks: [] };
+  CAMP.M = M; ms.camp = M; ms.scrap = 0; ms.wrecks = 0;
+  const K = propKit(CAMP.group, CAMP.obs);
+  M.K = K;
+  if (m.setup) m.setup(M, K);
+  rebuildCampObs();
+  campHud.root.style.display = 'block';
+  campHud.title.textContent = m.name.replace(/^Mission (\d+): /, '$1 \u00b7 ').toUpperCase();
+  campRenderObjs(M);
+  if (m.brief) setTimeout(() => { if (CAMP.M === M && !game.paused) campSayList(M, m.brief); }, 900);
+}
+// Lines said one after another over the radio: [[who, text], ...]
+function campSayList(M, lines, then) {
+  const go = i => {
+    if (CAMP.M !== M || M.ms.done || M.failed) return;
+    if (i >= lines.length) { if (then) then(); return; }
+    const [who, text] = lines[i];
+    speakLine(text, undefined, () => setTimeout(() => go(i + 1), 450), who);
+  };
+  go(0);
+}
+function campSay(M, who, text, then) { campSayList(M, [[who, text]], then); }
+function campObjectives(M, list) { M.objs = list.map(t => typeof t === 'string' ? { text: t, done: false } : t); campRenderObjs(M); }
+function campTick(M, i) { if (M.objs[i] && !M.objs[i].done) { M.objs[i].done = true; campRenderObjs(M); playObjectiveDone(); } }
+function campRenderObjs(M) {
+  campHud.list.innerHTML = M.objs.map(o => '<div class="co-row' + (o.done ? ' done' : '') + '"><span class="co-box">' + (o.done ? '&#10003;' : '') + '</span>' + o.text + (o.count ? ' <b>' + o.count() + '</b>' : '') + '</div>').join('');
+}
+function campFail(M, why) {
+  if (M.failed || M.ms.done) return;
+  M.failed = true; dbgLog('MISSION FAILED: ' + why);
+  document.getElementById('mission-fail-why').textContent = why;
+  setTimeout(() => { if (CAMP.M === M && !game.quit) { game.missionFailed = true; setPaused(true); } }, 1600);
+}
+function campWin(M) {
+  if (M.failed || M.ms.done) return;
+  dbgLog('CAMPAIGN MISSION WON');
+  setTimeout(() => { if (CAMP.M === M && !M.ms.done && !game.quit) missionSuccess(); }, 1800);
+  M.winning = true;
+}
+function playObjectiveDone() {
+  if (!audio.ctx || audio.muted || audio.ctx.state !== 'running') return;
+  const ctx = audio.ctx, now = ctx.currentTime, out = getAudioOut(ctx).sfx;
+  [[392, 0], [523, 0.09], [659, 0.18]].forEach(([f, dt]) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, now + dt); g.gain.linearRampToValueAtTime(0.12, now + dt + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, now + dt + 0.35); o.connect(g); g.connect(out); o.start(now + dt); o.stop(now + dt + 0.4); });
+}
+function stepCampaign() {
+  stepScrap();
+  const M = CAMP.M;
+  if (!M) return;
+  if (game.mission !== M.ms) return;
+  stepFires();
+  for (let i = CAMP_HAZ.length - 1; i >= 0; i--) if (CAMP_HAZ[i].until < simTime) { const h = CAMP_HAZ.splice(i, 1)[0]; if (h.mesh) CAMP.group.remove(h.mesh); }
+  if (M.ms.done || M.failed) return;
+  M.ms.steps++; M.t++;
+  stepGunners(); stepVehicles();
+  if (M.timer !== null && !M.winning) { M.timer -= FIXED_STEP; if (M.timer <= 0) { M.timer = 0; if (M.onTimeout) M.onTimeout(M); } }
+  if (player.slowUntil && simTime > player.slowUntil) { player.slowUntil = 0; player.powerMul = player.basePowerMul || 1; }
+  if (!M.winning && M.m.step) M.m.step(M, M.K);
+}
+const secs = n => stepsFor(n * 60);                    // steps in n seconds
+const near = (st, x, z, d) => st && Math.hypot(st.pos.x - x, st.pos.z - z) < d;
+
+// ---- Mission HUD: objectives, a timer, markers over what matters ---------------------------------------
+const campHud = (() => {
+  const root = document.createElement('div'); root.id = 'camp-hud'; root.style.display = 'none';
+  root.innerHTML = '<div class="ch-title"></div><div class="ch-list"></div><div class="ch-timer"></div><div class="ch-scrap"></div>';
+  document.body.appendChild(root);
+  const marks = document.createElement('div'); marks.id = 'camp-marks'; document.body.appendChild(marks);
+  return { root, title: root.querySelector('.ch-title'), list: root.querySelector('.ch-list'), timer: root.querySelector('.ch-timer'), scrap: root.querySelector('.ch-scrap'), marks, pool: [] };
+})();
+function flashScrap(n) {
+  const el = campHud.scrap; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+  showToast('+' + n + ' SCRAP');
+}
+let toastEl = null, toastT = 0;
+function showToast(text) {
+  if (!toastEl) { toastEl = document.createElement('div'); toastEl.id = 'camp-toast'; document.body.appendChild(toastEl); }
+  toastEl.textContent = text; toastEl.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => { toastEl.style.opacity = 0; }, 1300);
+}
+const _mk = new THREE.Vector3();
+function campUiFrame() {
+  const ms = game.mission, show = !!ms && !game.quit && !game.paused;
+  const M = CAMP.M && ms === CAMP.M.ms ? CAMP.M : null;
+  const marks = [];
+  if (show) {
+    if (M) {
+      for (const T of CAMP.targets) if (T.alive && T.marker) marks.push({ x: T.x, y: T.y + T.hy + 2, z: T.z, kind: T.team === 'coop' ? 'ally' : 'goal', label: T.label || T.name, hp: T.hp / T.maxHp, hit: T.hitAt && performance.now() - T.hitAt < 400 });
+      for (const k of M.marks) if (!k.off) marks.push(Object.assign({ kind: 'goal' }, typeof k.at === 'function' ? k.at() : k));
+      for (const r of aiRiders) if (r.team === 'coop' && r.campName && !r.dead && !r.state.crashed) marks.push({ x: r.state.pos.x, y: r.state.pos.y + 3.5, z: r.state.pos.z, kind: 'ally', label: r.campName, hp: r.health / r.maxHealth });
+      if (M.timer !== null) { const t = Math.ceil(M.timer), mm = Math.floor(t / 60), ss = t % 60; campHud.timer.textContent = mm + ':' + (ss < 10 ? '0' : '') + ss; campHud.timer.style.display = 'block'; campHud.timer.classList.toggle('low', t <= 20); }
+      else campHud.timer.style.display = 'none';
+    }
+    if (profileHas('binoculars')) for (const r of aiRiders) if (riderTeam(r) === 'clan' && !r.dead && !r.state.crashed) marks.push({ x: r.state.pos.x, y: r.state.pos.y + 3 * (r.bossScale || 1), z: r.state.pos.z, kind: r.ai.boss ? 'boss' : 'enemy', label: r.campName || (r.ai.boss ? 'BOSS' : '') });
+    const sc = (ms.scrap || 0); campHud.scrap.textContent = 'SCRAP ' + sc;
+    campHud.scrap.style.display = M || sc ? 'block' : 'none';
+    if (!M && sc) campHud.root.style.display = 'block', campHud.title.textContent = '', campHud.list.innerHTML = '', campHud.timer.style.display = 'none';
+  } else if (!ms) campHud.root.style.display = 'none';
+  const W = window.innerWidth, H = window.innerHeight, cam = camera.position;
+  let used = 0;
+  for (const k of marks) {
+    _mk.set(k.x, k.y, k.z);
+    const dist = Math.hypot(k.x - cam.x, k.y - cam.y, k.z - cam.z);
+    if ((k.kind === 'enemy') && dist > 600) continue;
+    _mk.project(camera);
+    let x = (_mk.x * 0.5 + 0.5) * W, y = (-_mk.y * 0.5 + 0.5) * H, off = false;
+    if (_mk.z > 1) { x = W - x; y = H - y; off = true; }                           // behind you: flip, then pin to the edge
+    if (off || x < 24 || x > W - 24 || y < 24 || y > H - 24) {
+      off = true; const cx = W / 2, cy = H / 2, dx = x - cx, dy = y - cy, s = Math.min((W / 2 - 34) / Math.abs(dx || 1e-6), (H / 2 - 34) / Math.abs(dy || 1e-6));
+      x = cx + dx * s; y = cy + dy * s;
+    }
+    let el = campHud.pool[used];
+    if (!el) { el = document.createElement('div'); el.className = 'cm'; el.innerHTML = '<i></i><span></span>'; campHud.marks.appendChild(el); campHud.pool.push(el); }
+    used++;
+    el.className = 'cm ' + k.kind + (off ? ' off' : '') + (k.hit ? ' hit' : '');
+    el.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px)';
+    const txt = (k.label ? k.label + ' ' : '') + (k.kind === 'enemy' ? '' : Math.round(dist / 1.3) + ' yd');
+    const sp = el.lastChild; if (sp.textContent !== txt) sp.textContent = txt;
+    el.style.display = 'block';
+  }
+  for (let i = used; i < campHud.pool.length; i++) campHud.pool[i].style.display = 'none';
+}
+
+// ---- Story cards: a still of the place, a few typed lines, read by Rosie -----------------------------------
+function campShowCard(card, onDone) {
+  const el = document.getElementById('story-card');
+  const lv = LEVELS.find(l => l.id === card.level) || LEVELS[1];
+  const cv = document.getElementById('sc-photo'), c = cv.getContext('2d');
+  c.filter = 'sepia(0.85) contrast(1.15) brightness(0.92)';
+  c.drawImage(renderLevelPreview(lv), 0, 0, cv.width, cv.height);
+  c.filter = 'none';
+  for (let i = 0; i < 2600; i++) { c.fillStyle = 'rgba(' + (Math.random() < 0.5 ? '0,0,0' : '255,240,210') + ',' + (Math.random() * 0.12) + ')'; c.fillRect(Math.random() * cv.width, Math.random() * cv.height, 1.5, 1.5); }
+  if (card.mark) { const pv = lv.preview, mx = ((card.mark[0] - pv.cx) / pv.w + 0.5) * cv.width, my = (0.5 - (card.mark[1] - pv.cz) / pv.h) * cv.height; c.strokeStyle = '#b3261e'; c.lineWidth = 4; c.beginPath(); c.ellipse(mx, my, 22, 16, -0.2, 0, 7); c.stroke(); }
+  document.getElementById('sc-kicker').textContent = card.kicker || '';
+  document.getElementById('sc-title').textContent = card.title || '';
+  const body = document.getElementById('sc-text'); body.innerHTML = '';
+  const lines = card.lines || [];
+  el.style.display = 'flex'; el.classList.remove('out');
+  let i = 0, ch = 0, live = true, timer = 0, voiceOn = false;
+  const typeNext = () => {
+    if (!live) return;
+    if (i >= lines.length) { document.getElementById('sc-next').classList.add('ready'); return; }
+    let p = body.children[i]; if (!p) { p = document.createElement('p'); body.appendChild(p); }
+    ch++; p.textContent = lines[i].slice(0, ch);
+    if (ch % 3 === 0) playTypeTick();
+    if (ch >= lines[i].length) { i++; ch = 0; timer = setTimeout(typeNext, 380); } else timer = setTimeout(typeNext, 22);
+  };
+  typeNext();
+  if (window.speechSynthesis && !audio.muted && card.read !== false) {
+    try {
+      const voices = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang)), V = VOICES.rosie;
+      const u = new SpeechSynthesisUtterance(lines.join(' '));
+      u.voice = voices.find(v => V.pick[0].test(v.name)) || voices.find(v => /^en-US/i.test(v.lang)) || voices[0] || null;
+      u.pitch = V.pitch; u.rate = 1.0; u.volume = clamp(volume.master / 100, 0, 1);
+      speechSynthesis.cancel(); speechSynthesis.speak(u); voiceOn = true;
+    } catch (e) {}
+  }
+  const finish = () => {
+    if (!live) return;
+    if (i < lines.length) { clearTimeout(timer); body.innerHTML = lines.map(l => '<p>' + l.replace(/</g, '&lt;') + '</p>').join(''); i = lines.length; document.getElementById('sc-next').classList.add('ready'); return; }   // first press: show it all
+    live = false; clearTimeout(timer);
+    if (voiceOn) try { speechSynthesis.cancel(); } catch (e) {}
+    window.removeEventListener('keydown', onKey, true); el.removeEventListener('click', finish);
+    document.getElementById('sc-next').classList.remove('ready');
+    el.classList.add('out'); setTimeout(() => { el.style.display = 'none'; onDone && onDone(); }, 450);
+  };
+  const onKey = e => { if (e.code === 'Enter' || e.code === 'Space' || e.code === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(); } };
+  window.addEventListener('keydown', onKey, true); el.addEventListener('click', finish);
+  CAMP.cardFinish = finish;
+}
+function playTypeTick() {
+  if (!audio.ctx || audio.muted || audio.ctx.state !== 'running') return;
+  const ctx = audio.ctx, now = ctx.currentTime, out = getAudioOut(ctx).sfx;
+  const len = Math.floor(ctx.sampleRate * 0.025), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 6);
+  const src = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), g = ctx.createGain(); src.buffer = buf; bp.type = 'bandpass'; bp.frequency.value = 2400 + Math.random() * 900; g.gain.value = 0.22;
+  src.connect(bp); bp.connect(g); g.connect(out); src.start(now);
+}
+
+// ---- Music: each mission names its tune, and a boss fight always gets the Commander's Theme ----
+function campMusic(ms) {
+  const M = ms.camp; if (!M) return null;
+  if (ms.done) return 1;
+  if (aiRiders.some(r => r.ai && r.ai.boss && !r.dead && r.ai.mode === 'glide')) return 5;
+  if (aiRiders.some(r => r.ai && r.ai.boss && !r.dead && !r.state.crashed && Math.hypot(r.state.pos.x - player.state.pos.x, r.state.pos.z - player.state.pos.z) < 500)) return 3;
+  return M.music !== undefined ? M.music : M.m.music !== undefined ? M.m.music : 0;
+}
+
+// ---- The player's campaign profile: scrap, parts bought, things unlocked -----------------------------
+const PARTS = [
+  { id: 'armor', name: 'Armor plates', desc: '+20 health each', costs: [12, 22, 34], unlock: 'armor' },
+  { id: 'engine', name: 'Engine tune', desc: '+6% power each', costs: [10, 20, 32] },
+  { id: 'tires', name: 'Grippy tyres', desc: '+7% grip each', costs: [14, 26], unlock: 'tires' },
+];
+function profileHas(u) { return !!(profile.camp && profile.camp.unlocks && profile.camp.unlocks[u]); }
+function campProfileDefaults() { return { scrap: 0, parts: { armor: 0, engine: 0, tires: 0 }, unlocks: {}, ammo: 'mm9', bike: 'b80' }; }
+function campLoadProfile() {
+  profile.camp = campProfileDefaults();
+  if (!profile.name) return;
+  try { const c = JSON.parse(loadSetting(profileKey(profile.name, 'camp'), 'null')); if (c) { Object.assign(profile.camp, c); profile.camp.parts = Object.assign({ armor: 0, engine: 0, tires: 0 }, c.parts || {}); profile.camp.unlocks = c.unlocks || {}; } } catch (e) {}
+}
+function campSaveProfile() { if (profile.name && profile.camp) saveSetting(profileKey(profile.name, 'camp'), JSON.stringify(profile.camp)); }
+// What the garage fits for a mission: health, power and grip from the parts, the bike and the rounds you picked
+function campApplyParts() {
+  const c = profile.camp || campProfileDefaults();
+  player.maxHealth = GUN.maxHealth + 20 * (c.parts.armor || 0);
+  player.health = player.maxHealth;
+  player.basePowerMul = player.powerMul = 1 + 0.06 * (c.parts.engine || 0);
+  player.gripMul = 1 + 0.07 * (c.parts.tires || 0);
+}
+function campBikeChoice() { return profileHas('b125') && profile.camp.bike === 'b125' ? 'b125' : 'b80'; }
+function campAmmoChoice() {
+  const a = profile.camp && profile.camp.ammo;
+  if (a === 'hunter' && profileHas('hunter')) return 'hunter';
+  if (a === 'w762' && profileHas('w762')) return 'w762';
+  return 'mm9';
+}
+// After a win: scrap banked, the mission's reward unlocked, and a few lines for the debrief
+function campReward(ms) {
+  const m = ms.m, c = profile.camp || (profile.camp = campProfileDefaults());
+  const lines = [];
+  const sc = ms.scrap || 0; c.scrap += sc;
+  lines.push(['Wrecks', String(ms.wrecks || 0)], ['Scrap collected', String(sc)]);
+  if (m.reward) for (const [key, label] of m.reward) { if (!c.unlocks[key]) { c.unlocks[key] = true; lines.push(['Reward', label]); } }
+  campSaveProfile();
+  return lines;
+}
+
+// ---- The levels' own buildings: built the first time a level is loaded, then kept -------------------
+CAMP.levelDecks = {}; CAMP.levelHide = {}; CAMP.level = {};
+function campOnLevel(level) {
+  for (const id in CAMP.levelGroups) CAMP.levelGroups[id].visible = id === level.id;
+  if (!CAMP.levelGroups[level.id] && LEVEL_BUILDERS[level.id]) {
+    const g = new THREE.Group(); scene.add(g); CAMP.levelGroups[level.id] = g;
+    CAMP.levelObs[level.id] = []; CAMP.levelDecks[level.id] = [];
+    CAMP.level[level.id] = {};
+    const K = propKit(g, CAMP.levelObs[level.id], (x, z) => level.height(x, z));
+    K.decks = CAMP.levelDecks[level.id];
+    LEVEL_BUILDERS[level.id](K, CAMP.level[level.id]);
+  }
+  rebuildCampObs();
+}
+// Weathered board-and-tin textures, drawn once
+const CAMP_TEX = {};
+function campTex(name) {
+  if (CAMP_TEX[name]) return CAMP_TEX[name];
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  if (name === 'boards' || name === 'boardsRed' || name === 'boardsBlue' || name === 'boardsGreen') {
+    const base = { boards: [140, 110, 78], boardsRed: [150, 62, 46], boardsBlue: [70, 96, 120], boardsGreen: [86, 110, 80] }[name];
+    for (let x = 0; x < 128; x += 16) { const k = 0.8 + Math.random() * 0.3; g.fillStyle = 'rgb(' + base.map(v => Math.round(v * k)).join(',') + ')'; g.fillRect(x, 0, 16, 128); g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x, 0, 1.5, 128); }
+    for (let i = 0; i < 400; i++) { g.fillStyle = 'rgba(255,240,220,' + Math.random() * 0.08 + ')'; g.fillRect(Math.random() * 128, Math.random() * 128, 1, 4 + Math.random() * 10); }
+  } else if (name === 'tin') {
+    for (let x = 0; x < 128; x += 8) { g.fillStyle = x % 16 ? '#8f969c' : '#a7aeb3'; g.fillRect(x, 0, 8, 128); }
+    for (let i = 0; i < 30; i++) { g.fillStyle = 'rgba(140,70,30,' + (0.15 + Math.random() * 0.25) + ')'; g.beginPath(); g.ellipse(Math.random() * 128, Math.random() * 128, 4 + Math.random() * 12, 2 + Math.random() * 18, 0, 0, 7); g.fill(); }
+  } else if (name === 'container') {
+    g.fillStyle = '#8a3b22'; g.fillRect(0, 0, 128, 128); for (let x = 0; x < 128; x += 10) { g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x, 0, 3, 128); }
+    for (let i = 0; i < 40; i++) { g.fillStyle = 'rgba(60,30,10,' + Math.random() * 0.4 + ')'; g.fillRect(Math.random() * 128, Math.random() * 128, 6, 6); }
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; CAMP_TEX[name] = t; return t;
+}
+function texMat(name, rx = 1, ry = 1, rough = 0.9, metal = 0) { const t = campTex(name).clone(); t.needsUpdate = true; t.repeat.set(rx, ry); return new THREE.MeshStandardMaterial({ map: t, roughness: rough, metalness: metal }); }
+// Painted signs and the clan's claw mark
+function drawSign(text, bg = '#e8dcc0', fg = '#3a2a1a', font = 'bold 56px Georgia, serif') {
+  return (g, w, h) => { g.fillStyle = bg; g.fillRect(0, 0, w, h); g.strokeStyle = fg; g.lineWidth = 6; g.strokeRect(8, 8, w - 16, h - 16); g.fillStyle = fg; g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, w / 2, h / 2 + 3);
+    for (let i = 0; i < 300; i++) { g.fillStyle = 'rgba(0,0,0,' + Math.random() * 0.08 + ')'; g.fillRect(Math.random() * w, Math.random() * h, 3, 3); } };
+}
+function drawClaw(bg = null, col = '#b3261e') {
+  return (g, w, h) => {
+    if (bg) { g.fillStyle = bg; g.fillRect(0, 0, w, h); }
+    g.strokeStyle = col; g.lineCap = 'round';
+    for (let i = 0; i < 3; i++) { g.lineWidth = w * 0.07; g.beginPath(); const x = w * (0.3 + i * 0.2); g.moveTo(x - w * 0.12, h * 0.12); g.quadraticCurveTo(x + w * 0.02, h * 0.5, x + w * 0.12, h * 0.9); g.stroke(); }
+  };
+}
+// A western shop front: a box with a tall false front and a painted sign
+function shopFront(K, x, z, w, d, h, tex, sign, facing) {
+  const gy = K.h(x, z), m = texMat(tex, w / 8, h / 8);
+  const b = K.add(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m)); b.position.set(x, gy + h / 2, z);
+  K.obs.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, y0: gy - 1, y1: gy + h });
+  const roof = K.add(new THREE.Mesh(new THREE.BoxGeometry(w + 1, 0.4, d + 1), campMat(0x4b4a48, 0.9))); roof.position.set(x, gy + h + 0.2, z);
+  const fz = z + facing * (d / 2 + 0.15);
+  const front = K.add(new THREE.Mesh(new THREE.BoxGeometry(w, 3.2, 0.3), m)); front.position.set(x, gy + h + 1.6, fz);
+  if (sign) K.sign(w * 0.75, 2.2, drawSign(sign), x, fz + facing * 0.2, h + 1.6, facing < 0 ? Math.PI : 0, { cw: 512 });
+  const porch = K.add(new THREE.Mesh(new THREE.BoxGeometry(w, 0.25, 3), campMat(0x6b4a2c))); porch.position.set(x, gy + h * 0.62, z + facing * (d / 2 + 1.5));
+  for (const sx of [-1, 1]) K.box(0.3, h * 0.62, 0.3, 0x5a3d26, x + sx * (w / 2 - 0.4), z + facing * (d / 2 + 2.8), 0);
+  const door = K.add(new THREE.Mesh(new THREE.BoxGeometry(2, 3.4, 0.1), campMat(0x2b1d12))); door.position.set(x, gy + 1.7, z + facing * (d / 2 + 0.06));
+  for (const sx of [-1, 1]) { const win = K.add(new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.6, 0.1), campMat(0x1a2530, 0.2, 0.2)), false); win.position.set(x + sx * w * 0.28, gy + 2.6, z + facing * (d / 2 + 0.06)); }
+  return b;
+}
+function waterTower(K, x, z, Tgt) {
+  const g = new THREE.Group(), gy = K.h(x, z); g.position.set(x, gy, z); K.group.add(g);
+  const wood = campMat(0x6b4a2c), add = (geo, mat, px, py, pz) => { const o = new THREE.Mesh(geo, mat); o.position.set(px, py, pz); o.castShadow = true; g.add(o); return o; };
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) { add(new THREE.BoxGeometry(0.6, 16, 0.6), wood, sx * 4, 8, sz * 4); K.obs.push({ r: 0.6, x: x + sx * 4, z: z + sz * 4, y0: gy - 1, y1: gy + 16 }); }
+  for (const y of [5, 11]) { add(new THREE.BoxGeometry(8.6, 0.3, 0.3), wood, 0, y, 4); add(new THREE.BoxGeometry(8.6, 0.3, 0.3), wood, 0, y, -4); add(new THREE.BoxGeometry(0.3, 0.3, 8.6), wood, 4, y, 0); add(new THREE.BoxGeometry(0.3, 0.3, 8.6), wood, -4, y, 0); }
+  add(new THREE.CylinderGeometry(5.5, 5.5, 7, 20), texMat('boards', 6, 1), 0, 19.5, 0);
+  add(new THREE.ConeGeometry(6.2, 2.6, 20), campMat(0x3f3f3f), 0, 24.3, 0);
+  for (const y of [17, 22]) add(new THREE.TorusGeometry(5.55, 0.12, 6, 24), campMat(0x2a2a2a, 0.5, 0.6), 0, y, 0).rotation.x = Math.PI / 2;
+  return g;
+}
+function windmill(K, x, z) {
+  const gy = K.h(x, z), g = new THREE.Group(); g.position.set(x, gy, z); K.group.add(g);
+  const steel = campMat(0x8a8f94, 0.5, 0.6);
+  for (const a of [0, 1, 2, 3]) { const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 18, 6), steel); const dx = (a % 2 ? 1 : -1) * 1.6, dz = (a < 2 ? 1 : -1) * 1.6; leg.position.set(dx * 0.5, 9, dz * 0.5); leg.rotation.set(-dz * 0.08, 0, dx * 0.08); g.add(leg); }
+  K.obs.push({ r: 2, x, z, y0: gy - 1, y1: gy + 18 });
+  const hub = new THREE.Group(); hub.position.set(0, 18.5, 0.8); g.add(hub);
+  for (let i = 0; i < 14; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.5, 3.4, 0.05), steel); b.position.set(Math.sin(i / 14 * 6.283) * 2.2, Math.cos(i / 14 * 6.283) * 2.2, 0); b.rotation.z = -i / 14 * 6.283; hub.add(b); }
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.6, 3), campMat(0xd8d2c0)); tail.position.set(0, 18.5, -2.2); g.add(tail);
+  CAMP.spinners = CAMP.spinners || []; CAMP.spinners.push(hub);
+}
+function fuelTank(K, x, z, rotY, color = 0xc9ccd1) {
+  const gy = K.h(x, z), g = new THREE.Group(); g.position.set(x, gy, z); g.rotation.y = rotY; K.group.add(g);
+  const t = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 11, 20), campMat(color, 0.4, 0.5)); t.rotation.z = Math.PI / 2; t.position.y = 3.4; t.castShadow = true; g.add(t);
+  for (const sx of [-4, 0, 4]) { const s = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.4, 4.4), campMat(0x444444)); s.position.set(sx, 0.7, 0); g.add(s); }
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(2.45, 2.45, 1, 20), campMat(0xb5271f, 0.6)); band.rotation.z = Math.PI / 2; band.position.y = 3.4; g.add(band);
+  return g;
+}
+
+const LEVEL_BUILDERS = {
+  // Wavy Hills: Saltwell (the co-op town), the dry creek and railway, the old gas station and the drive-in
+  wavy(K, L) {
+    const T = LEVEL_PADS.wavy[0], tx = T.x, tz = T.z;
+    // main street runs along x; the shops face it from both sides
+    const shops = [[-1, -90, 'GENERAL STORE', 'boards'], [-1, -55, 'SALOON', 'boardsRed'], [-1, -20, 'FEED & SEED', 'boards'], [-1, 25, 'POST OFFICE', 'boardsBlue'], [1, -95, 'HOTEL', 'boardsGreen'], [1, -60, 'DINER', 'boardsRed'], [1, 30, 'HARDWARE', 'boards']];
+    for (const [side, dx, name, tex] of shops) shopFront(K, tx + dx, tz + side * 28, 15, 18, 6 + (Math.abs(dx) % 3), tex, name, -side);
+    // Rosie's garage: a big tin shed at the end of the street
+    const gx = tx + 50, gz = tz + 85;
+    const shed = K.add(new THREE.Mesh(new THREE.BoxGeometry(30, 10, 22), texMat('tin', 4, 1.4, 0.6, 0.4))); shed.position.set(gx, K.h(gx, gz) + 5, gz);
+    K.obs.push({ x0: gx - 15, x1: gx + 15, z0: gz - 11, z1: gz + 11, y0: K.h(gx, gz) - 1, y1: K.h(gx, gz) + 10 });
+    const sroof = K.add(new THREE.Mesh(new THREE.CylinderGeometry(15.5, 15.5, 22.6, 20, 1, false, -Math.PI / 2, Math.PI), texMat('tin', 6, 2, 0.6, 0.4))); sroof.rotation.x = Math.PI / 2; sroof.rotation.z = Math.PI / 2; sroof.scale.set(1, 1, 0.3); sroof.position.set(gx, K.h(gx, gz) + 10, gz);
+    K.sign(18, 3, drawSign("ROSIE'S GARAGE", '#f0e3c2', '#8a2b1a', 'bold 60px Georgia, serif'), gx, gz - 11.3, 7.5, Math.PI, { cw: 768 });
+    K.lamp(gx - 6, gz - 12, 8.5, 0xffd08a, 1, 40, { noLight: true });
+    L.garage = { x: gx, z: gz - 20 };
+    // the water tower and the fuel depot (the town's lifeblood: the clan goes for these in Homestead)
+    L.tower = { x: tx - 60, z: tz + 70 }; waterTower(K, L.tower.x, L.tower.z);
+    L.depot = { x: tx + 70, z: tz - 40 };
+    fuelTank(K, L.depot.x, L.depot.z - 6, 0); fuelTank(K, L.depot.x, L.depot.z + 6, 0);
+    K.obs.push({ x0: L.depot.x - 6, x1: L.depot.x + 6, z0: L.depot.z - 9, z1: L.depot.z + 9, y0: K.h(L.depot.x, L.depot.z) - 1, y1: K.h(L.depot.x, L.depot.z) + 6 });
+    { const px = tx + 30, pz = tz - 130, gy = K.h(px, pz);                       // pump island under a canopy at the town's gate
+      for (const sx of [-6, 6]) for (const sz of [-4, 4]) K.box(0.5, 5.5, 0.5, 0xd8d2c0, px + sx, pz + sz, 0, { solid: true });
+      const can = K.box(15, 0.8, 11, 0xd8d2c0, px, pz, 5.5); K.box(15.2, 0.5, 11.2, 0xb5271f, px, pz, 5.2);
+      for (const sx of [-2.5, 2.5]) { K.box(1.1, 1.9, 0.8, 0xb5271f, px + sx, pz, 0.2, { solid: true }); K.box(0.9, 0.5, 0.82, 0xf0e3c2, px + sx, pz, 1.4); } }
+    windmill(K, tx - 125, tz - 55);
+    K.fence(tx - 130, tz - 120, tx - 80, tz - 120); K.fence(tx - 130, tz - 120, tx - 130, tz - 70); K.fence(tx - 130, tz - 70, tx - 105, tz - 70);
+    K.sign(10, 2.6, drawSign('SALTWELL  pop. 212'), tx - 14, tz - 158, 3.2, 0, { cw: 512 }); K.box(0.4, 3, 0.4, 0x5a3d26, tx - 18, tz - 158, 0); K.box(0.4, 3, 0.4, 0x5a3d26, tx - 10, tz - 158, 0);
+    for (const dx of [-110, -40, 10, 60]) { const lz = tz + (dx % 20 ? 10 : -10); K.lamp(tx + dx, lz, 5, 0xffc070, 1, 40, { noLight: true }); K.box(0.25, 5, 0.25, 0x333333, tx + dx, lz, 0, { solid: true }); }
+    for (let i = 0; i < 6; i++) K.cyl(0.6, 0.6, 1.4, [0x2d6a4f, 0xb5271f, 0x8a8f94][i % 3], tx + 16 + (i % 3) * 1.4, tz + 50 + Math.floor(i / 3) * 1.4, 0, { solid: i === 0 });
+    // the railway: rails and sleepers along the embankment, and a timber trestle where it crosses the creek
+    buildRailway(K, L);
+    // culvert pipes lying on the creek banks, and a few dead trees
+    for (const [x, z, a] of [[-1700, 760, 0.6], [-950, 1700, 0.9], [200, 2580, 1.2]]) { const m = K.cyl(2.2, 2.2, 9, 0x8a8a86, x, z, 0, { open: true, rotZ: Math.PI / 2, rotY: a }); m.position.y += 1.2 - 4.5; K.obs.push({ r: 3, x, z, y0: K.h(x, z) - 1, y1: K.h(x, z) + 4 }); }
+    // the old gas station on the flats
+    { const G = LEVEL_PADS.wavy[1], x = G.x, z = G.z; L.gas = { x, z };
+      for (const sx of [-9, 9]) for (const sz of [-6, 6]) K.box(0.7, 6, 0.7, 0xe8e1d0, x + sx, z + sz, 0, { solid: true });
+      K.box(22, 1, 16, 0xe8e1d0, x, z, 6); K.box(22.2, 0.7, 16.2, 0x2f6f9e, x, z, 6.6);
+      K.decks.push({ x0: x - 11, x1: x + 11, z0: z - 8, z1: z + 8, y: () => K.h(x, z) + 7.4 });           // you can land on the canopy roof
+      for (const sx of [-4, 4]) { K.box(1.3, 2.1, 0.9, 0xe8e1d0, x + sx, z, 0, { solid: true }); K.box(1.1, 0.6, 0.92, 0xb5271f, x + sx, z, 1.4); }
+      const bld = shopFront(K, x, z + 26, 18, 12, 5, 'boardsBlue', 'GAS  EATS', -1);
+      K.sign(4, 7, (g, w, h) => { g.fillStyle = '#2f6f9e'; g.fillRect(0, 0, w, h); g.fillStyle = '#f0e3c2'; g.font = 'bold 60px Georgia'; g.textAlign = 'center'; g.fillText('GAS', w / 2, h * 0.35); g.fillStyle = '#ffd24a'; g.fillText('29\u00a2', w / 2, h * 0.7); }, x - 16, z - 10, 9, 0, { cw: 160, ch: 280 });
+      K.box(0.5, 9, 0.5, 0x555555, x - 16, z - 10.3, 0, { solid: true });
+      for (let i = 0; i < 4; i++) K.box(2.2, 0.9, 1.3, 0x1b1b1b, x + 14 + i * 0.3, z + 4 + i * 1.1, i * 0.85);     // a stack of old tyres
+      K.box(5, 1.8, 3, 0x6e4a33, x - 18, z + 14, 0, { solid: true, rotY: 0 }); }                         // a rusted car body
+    // the drive-in theater
+    { const D = LEVEL_PADS.wavy[2], x = D.x, z = D.z; L.drivein = { x, z };
+      const sx0 = x, sz0 = z + 115, gy = K.h(sx0, sz0);
+      for (const px of [-24, -8, 8, 24]) K.box(1.2, 14, 1.2, 0x5a5a5a, sx0 + px, sz0 + 1.5, 0, { solid: true });
+      const scr = K.box(64, 26, 1.2, 0xe9e4d8, sx0, sz0, 12, { rough: 1 }); L.screen = scr;
+      K.box(66, 1, 2.5, 0x3a3a3a, sx0, sz0, 38);
+      for (let row = 0; row < 6; row++) for (let i = -5; i <= 5; i++) { const px = x + i * 11, pz = z - 20 + row * 16; K.box(0.25, 1.4, 0.25, 0x3a3a3a, px, pz, 0, { solid: true }); K.box(0.6, 0.45, 0.3, 0x9a9a9a, px, pz, 1.4); }
+      L.booth = { x, z: z - 75 };
+      shopFront(K, x, z - 75, 20, 10, 5, 'boardsRed', 'SNACK BAR', 1);
+      K.sign(16, 5, drawSign('STARLITE DRIVE-IN', '#2b1a40', '#ffcf5a', 'bold 64px Georgia'), x - 40, z - 140, 7, 0, { cw: 768 });
+      K.box(0.5, 7, 0.5, 0x333333, x - 47, z - 140.3, 0, { solid: true }); K.box(0.5, 7, 0.5, 0x333333, x - 33, z - 140.3, 0, { solid: true });
+      for (const [fx0, fz0, fx1, fz1] of [[x - 120, z - 125, x + 120, z - 125], [x - 120, z - 125, x - 120, z + 125], [x + 120, z - 125, x + 120, z + 125]]) K.fence(fx0, fz0, fx1, fz1, 0x5a4636); }
+  },
+
+  // Red Quarry: the crusher and workshop sheds on the pit floor, the conveyor up to the rim, floodlights and parked haul trucks
+  quarry(K, L) {
+    const fy = K.h(0, 0);
+    L.floorY = fy;
+    // the crusher: a tall steel box with a hopper on top
+    K.box(14, 16, 12, 0x6a6e72, 60, 40, 0, { solid: true, metal: 0.5, rough: 0.6 });
+    const hop = K.cone(9, 7, 0x7b7f84, 60, 40, 16, { seg: 4, rotY: Math.PI / 4 }); hop.rotation.x = Math.PI;
+    K.box(3, 3, 18, 0x2b2b2b, 60, 58, 3);
+    // the conveyor: a long inclined belt on stilts from the crusher up past the benches to the rim
+    { const x0 = 60, z0 = 64, x1 = 60, z1 = 760, y0 = fy + 18, y1 = K.h(x1, z1) + 14, n = 14, L2 = Math.hypot(x1 - x0, z1 - z0);
+      const belt = K.add(new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.0, L2), campMat(0x34383c, 0.7, 0.4))); belt.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); belt.rotation.x = -Math.atan2(y1 - y0, L2);
+      const rail = K.add(new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.2, L2), campMat(0xd9a521, 0.5, 0.3))); rail.position.copy(belt.position); rail.position.y += 1.2; rail.rotation.x = belt.rotation.x;
+      for (let i = 1; i < n; i++) { const t = i / n, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t, gy = K.h(x, z), top = y0 + (y1 - y0) * t; if (top - gy < 2) continue; K.box(0.7, top - gy, 0.7, 0x5a5e62, x - 1.6, z, 0, { solid: true }); K.box(0.7, top - gy, 0.7, 0x5a5e62, x + 1.6, z, 0, { solid: true }); }
+      L.gantry = { x: 60, z: 300, y: y0 + (y1 - y0) * ((300 - z0) / (z1 - z0)) + 1.6 }; }
+    // the workshop yard on the pit floor: two steel sheds
+    for (const [x, z] of [[-90, -30], [-90, 40]]) { const gy = K.h(x, z); const s = K.add(new THREE.Mesh(new THREE.BoxGeometry(26, 9, 20), texMat('tin', 4, 1, 0.6, 0.4))); s.position.set(x, gy + 4.5, z); K.obs.push({ x0: x - 13, x1: x + 13, z0: z - 10, z1: z + 10, y0: gy - 1, y1: gy + 9 }); K.box(27, 0.6, 21, 0x4b4f53, x, z, 9); }
+    L.yard = { x: -90, z: 5 };
+    // floodlight towers round the floor and the rim
+    L.flood = [];
+    for (const [x, z] of [[160, -120], [-170, 120], [0, 180], [-40, -170]]) { K.box(0.8, 22, 0.8, 0x555a5e, x, z, 0, { solid: true }); K.box(5, 2.4, 1, 0x2a2a2a, x, z, 22); const lp = K.lamp(x, z, 23.2, 0xfff3d0, 0, 1, { noLight: true, size: 0.9 }); L.flood.push(lp); }
+    // parked haul trucks on the benches
+    for (const [x, z, a] of [[-430, 230, 0.4], [380, -320, 2.1], [-260, -560, -0.6]]) { const gy = K.h(x, z), g = new THREE.Group(); g.position.set(x, gy, z); g.rotation.y = a; K.group.add(g);
+      const add = (w, h, d, c, px, py, pz) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), campMat(c, 0.7, 0.2)); o.position.set(px, py, pz); o.castShadow = true; g.add(o); };
+      add(7, 3, 9, 0xd9a521, 0, 4.5, -1); add(5, 3, 3.5, 0xd9a521, 0, 4, 5.5); for (const sx of [-3.4, 3.4]) for (const sz of [-3, 4.5]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 1.4, 14), campMat(0x151515)); w.rotation.z = Math.PI / 2; w.position.set(sx, 1.6, sz); g.add(w); }
+      K.obs.push({ r: 6, x, z, y0: gy - 1, y1: gy + 7 }); }
+    // rock piles on the floor, warning signs at the rim
+    for (const [x, z, r] of [[130, -40, 9], [-20, 120, 7], [20, -110, 8]]) K.cone(r, r * 0.8, 0x8a5a3a, x, z, 0, { seg: 7, solid: true, rough: 1 });
+    K.sign(8, 3, drawSign('DANGER  BLASTING', '#ffd24a', '#1a1a1a', 'bold 44px Arial'), -40, -960, 2.5, 0, { cw: 512 }); K.box(0.3, 3, 0.3, 0x333333, -43, -960.3, 0); K.box(0.3, 3, 0.3, 0x333333, -37, -960.3, 0);
+  },
+
+  // Snowline Pass: marker poles, a toll hut, an avalanche gallery over the road, and the timber bridge across the gorge
+  pass(K, L) {
+    const ry = z => passRoadY(z);
+    for (let z = PASS.z0 + 40; z < PASS.z1; z += 45) { if (Math.abs(z - PASS.gorgeZ) < PASS.bridgeHalf + 10) continue; for (const sd of [-1, 1]) { const x = passRoadX(z) + sd * (PASS.roadHalf + 2.5); K.box(0.22, 3.2, 0.22, 0xff6b1a, x, z, 0, { solid: true }); K.box(0.24, 0.5, 0.24, 0x111111, x, z, 2.4); } }
+    // the toll hut and its barrier
+    { const z = -1650, x = passRoadX(z) + PASS.roadHalf + 6; shopFront(K, x, z, 6, 5, 3.4, 'boardsRed', 'TOLL', -1); K.box(0.4, 1.2, 0.4, 0x333333, x - 5, z - 4, 0); const arm = K.box(12, 0.3, 0.3, 0xffffff, x - 11, z - 4, 1.2); L.tollArm = arm; }
+    // the avalanche gallery: a concrete roof on columns, open on the valley side
+    { const za = -720, zb = -520;
+      for (let z = za; z <= zb; z += 20) { const x = passRoadX(z); K.box(1.4, 7.5, 1.4, 0x9a9a96, x + PASS.roadHalf + 2, z, 0, { solid: true }); K.box(1.4, 7.5, 1.4, 0x9a9a96, x - PASS.roadHalf - 2, z, 0, { solid: true }); }
+      for (let z = za; z < zb; z += 10) { const x = passRoadX(z + 5); const r = K.add(new THREE.Mesh(new THREE.BoxGeometry(PASS.roadHalf * 2 + 7, 1.2, 10.4), campMat(0x8c8c88, 0.95))); r.position.set(x, ry(z + 5) + 8.1, z + 5); const s = K.add(new THREE.Mesh(new THREE.BoxGeometry(PASS.roadHalf * 2 + 7, 0.6, 10.4), campMat(0xf4f7fb, 0.9))); s.position.set(x, ry(z + 5) + 9, z + 5); }
+      L.gallery = { za, zb }; }
+    // the bridge over the gorge: a timber deck on trestle piers
+    buildPassBridge(K, L);
+    // a snowed-in cabin and a fuel dump on the far side, where the convoy is headed
+    shopFront(K, passRoadX(2200) - 34, 2200, 12, 9, 4, 'boards', 'PASS LODGE', 1);
+    for (let i = 0; i < 5; i++) K.cyl(0.7, 0.7, 1.6, 0x2d6a4f, passRoadX(2300) + 18 + i * 1.6, 2300, 0, { solid: i === 0 });
+  },
+};
+// ---- The railway on Wavy Hills -------------------------------------------------------------------
+function buildRailway(K, L) {
+  const pts = [];
+  for (let i = 0; i < RAIL.length - 1; i++) { const [ax, az] = RAIL[i], [bx, bz] = RAIL[i + 1], n = Math.ceil(Math.hypot(bx - ax, bz - az) / 3); for (let k = 0; k < n; k++) pts.push([ax + (bx - ax) * k / n, az + (bz - az) * k / n, Math.atan2(bx - ax, bz - az)]); }
+  // where the line crosses the creek, the embankment is cut and a trestle carries it
+  let cross = null;
+  for (const p of pts) { const c = creekDist(p[0], p[1]); if (!cross || c < cross.c) cross = { c, x: p[0], z: p[1], a: p[2] }; }
+  const deckY = wavyHillsHeight(cross.x, cross.z) + 5.4;
+  const tieGeo = new THREE.BoxGeometry(2.8, 0.25, 0.5), ties = new THREE.InstancedMesh(tieGeo, campMat(0x4a3526), pts.length);
+  const railGeo = new THREE.BoxGeometry(0.14, 0.2, 3.1), rails = new THREE.InstancedMesh(railGeo, campMat(0x6f6a66, 0.4, 0.7), pts.length * 2);
+  const M4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+  pts.forEach((p, i) => {
+    const onTrestle = Math.hypot(p[0] - cross.x, p[1] - cross.z) < 46;
+    const y = onTrestle ? deckY : K.h(p[0], p[1]) + 0.1;
+    q.setFromAxisAngle(WORLD_UP, p[2]);
+    ties.setMatrixAt(i, M4.compose(v.set(p[0], y, p[1]), q, one));
+    for (const sd of [-1, 1]) rails.setMatrixAt(i * 2 + (sd > 0), M4.compose(v.set(p[0] + Math.cos(p[2]) * 0.72 * sd, y + 0.2, p[1] - Math.sin(p[2]) * 0.72 * sd), q, one));
+  });
+  ties.castShadow = false; rails.castShadow = false; ties.receiveShadow = true; K.group.add(ties); K.group.add(rails);
+  // the trestle: timber bents every 8 units under a deck you can ride across (or under)
+  const ux = Math.sin(cross.a), uz = Math.cos(cross.a);
+  for (let d = -44; d <= 44; d += 8) {
+    const x = cross.x + ux * d, z = cross.z + uz * d, gy = wavyHillsCampaign(x, z), hgt = deckY - gy;
+    if (hgt < 1) continue;
+    for (const sd of [-1, 1]) { const px = x + Math.cos(cross.a) * 1.3 * sd, pz = z - Math.sin(cross.a) * 1.3 * sd; K.cyl(0.25, 0.3, hgt, 0x5a3d26, px, pz, 0, { abs: true }).position.y = gy + hgt / 2; K.obs.push({ r: 0.4, x: px, z: pz, y0: gy - 1, y1: deckY - 0.5 }); }
+    const cap = K.add(new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.4, 0.5), campMat(0x5a3d26))); cap.position.set(x, deckY - 0.3, z); cap.rotation.y = cross.a;
+  }
+  const deck = K.add(new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.4, 92), campMat(0x6b4a2c))); deck.position.set(cross.x, deckY - 0.1, cross.z); deck.rotation.y = cross.a;
+  const half = 46, wid = 1.9;
+  K.decks.push({ x0: cross.x - 50, x1: cross.x + 50, z0: cross.z - 50, z1: cross.z + 50, y: (x, z) => {
+    const dx = x - cross.x, dz = z - cross.z, al = dx * ux + dz * uz, lat = dx * uz - dz * ux;
+    return Math.abs(al) < half && Math.abs(lat) < wid ? deckY + 0.1 : -1e9; } });
+  L.trestle = { x: cross.x, z: cross.z, y: deckY };
+}
+// ---- The bridge on Snowline Pass ---------------------------------------------------------------------
+function buildPassBridge(K, L) {
+  const zc = PASS.gorgeZ, half = PASS.bridgeHalf, x = passRoadX(zc), w = PASS.roadHalf + 1;
+  const g = new THREE.Group(); K.group.add(g);
+  const deckMat = campMat(0x6b4a2c), timber = campMat(0x4a3526);
+  for (let z = zc - half; z < zc + half; z += 6) { const p = new THREE.Mesh(new THREE.BoxGeometry(w * 2, 0.5, 5.6), deckMat); p.position.set(x, passRoadY(z + 3) - 0.25, z + 3); p.receiveShadow = true; p.castShadow = true; g.add(p); }
+  for (const sd of [-1, 1]) { const r = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.2, half * 2), timber); r.position.set(x + sd * w, passRoadY(zc) + 0.6, zc); r.rotation.x = -Math.atan(0.045); g.add(r); }
+  for (let z = zc - half + 15; z < zc + half - 5; z += 30) { const top = passRoadY(z) - 0.5, bot = passHeight(x, z); const pier = new THREE.Mesh(new THREE.BoxGeometry(w * 1.6, top - bot, 2), timber); pier.position.set(x, (top + bot) / 2, z); pier.castShadow = true; g.add(pier); }
+  const deck = { x0: x - w, x1: x + w, z0: zc - half, z1: zc + half, y: (px, pz) => passRoadY(pz) + 0.05 };
+  K.decks.push(deck);
+  L.bridge = { g, deck, x, zc, half };
+  // two crates of charges strapped under the middle (Mission 9 can blow them)
+  L.chargeAt = { x: x + w + 0.6, y: passRoadY(zc) - 1.4, z: zc };
+}
+// Drops the bridge into the gorge (and puts it back for the next visit)
+function collapseBridge(on) {
+  const L = CAMP.level.pass; if (!L || !L.bridge) return;
+  L.bridge.deck.off = !!on;
+  L.bridge.g.children.forEach((c, i) => { if (on) { c.userData.y0 = c.userData.y0 === undefined ? c.position.y : c.userData.y0; c.position.y -= 60 + (i % 5) * 25; c.rotation.z = (i % 3 - 1) * 0.6; } else if (c.userData.y0 !== undefined) { c.position.y = c.userData.y0; c.rotation.z = 0; } });
+}
+
+// ---- Mission helpers --------------------------------------------------------------------------------
+const dist2 = (a, x, z) => Math.hypot(a.pos.x - x, a.pos.z - z);
+function setStart(x, z, yaw) { spawnOverride = { x, z, yaw }; resetPlayer(); camBase = null; }
+// A wave of clan riders round (x, z), each given the same job and foe rules
+function clanWave(n, x, z, o = {}) {
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const a = i / n * Math.PI * 2 + Math.random() * 0.5, d = (o.spread || 25) * (0.5 + Math.random() * 0.5);
+    out.push(addCampRider(Object.assign({ x: x + Math.cos(a) * d, z: z + Math.sin(a) * d, yaw: o.yaw !== undefined ? o.yaw : Math.atan2(player.state.pos.x - x, player.state.pos.z - z) }, o)));
+  }
+  return out;
+}
+// Riders who go for a target (a building, a truck) unless you come close, then turn on you
+function raidJob(getT, near = 100) {
+  return {
+    job: r => { const T = getT(r); if (!T || !T.alive || dist2(player.state, r.state.pos.x, r.state.pos.z) < near && !player.state.crashed) return null;
+      const a = simTime * 0.25 + r.id * 1.7, rr = T.ring || 36; return { x: T.x + Math.cos(a) * rr, z: T.z + Math.sin(a) * rr }; },
+    foe: r => { const T = getT(r); return (!T || !T.alive || (dist2(player.state, r.state.pos.x, r.state.pos.z) < near + 20 && !player.state.crashed)) ? player.state : (T.state || targetFoe(T)); },
+  };
+}
+function addPike(x, z, yaw, o = {}) {
+  return addCampRider(Object.assign({ x, z, yaw, team: 'coop', palette: PIKE_PALETTE, bike: BIKES.b80, hp: 60, name: 'PIKE', power: 1.05 }, o));
+}
+function mountainPoint(S, yaw, d) { return { x: S.x + Math.sin(yaw) * d, z: S.z + Math.cos(yaw) * d }; }
+function bannerAt(K, x, z, y, rotY = 0) { K.box(0.25, y + 2.5, 0.25, 0x333333, x, z, 0, { solid: true }); K.sign(2.4, 3.2, drawClaw('#1b1b1f'), x + Math.cos(rotY) * 1.3, z - Math.sin(rotY) * 1.3, y + 0.8, rotY, { cw: 128, ch: 170 }); }
+function tent(K, x, z, rotY = 0, c = 0x6d6a4e) { const m = K.cone(3.2, 3.4, c, x, z, 0, { seg: 4, rotY: rotY + Math.PI / 4 }); K.obs.push({ r: 2.6, x, z, y0: K.h(x, z) - 1, y1: K.h(x, z) + 3.4 }); return m; }
+function drums(K, x, z, n = 4) { for (let i = 0; i < n; i++) K.cyl(0.55, 0.55, 1.5, [0x2d6a4f, 0xb5271f, 0x31475e][i % 3], x + (i % 2) * 1.2, z + Math.floor(i / 2) * 1.2, 0, { solid: i === 0 }); }
+// A destructible prop whose look is a group built by fn(K, group-local add)
+function propTarget(K, x, z, o, build) {
+  const gy = K.h(x, z), g = new THREE.Group(); g.position.set(x, gy, z); K.group.add(g);
+  build(g, (geo, c, px, py, pz, opt = {}) => { const m = new THREE.Mesh(geo, opt.mat || campMat(c, opt.rough || 0.8, opt.metal || 0, opt.glow ? 'glow' : undefined)); m.position.set(px, py, pz); m.castShadow = !opt.glow; m.receiveShadow = true; g.add(m); return m; });
+  return addTarget(Object.assign({ x, y: gy + (o.hy || 2), z, mesh: g, wreck: charWreck }, o));
+}
+function generator(K, x, z, name) {
+  return propTarget(K, x, z, { name, hp: 100, hx: 2.4, hy: 1.6, hz: 1.6, solid: true, scrap: 4 }, (g, add) => {
+    add(new THREE.BoxGeometry(4.6, 2.4, 3), 0x3f6b3a, 0, 1.2, 0); add(new THREE.BoxGeometry(1.2, 1.2, 0.2), 0xffd24a, 1.2, 1.6, 1.55, { glow: true });
+    add(new THREE.CylinderGeometry(0.25, 0.25, 1.8, 8), 0x333333, -1.5, 3.0, 0); });
+}
+function nightLights(on) { player.lights = on; }
+const ROSIE = 'rosie', PIKE = 'pike';
+
+// ---- The ten missions ---------------------------------------------------------------------------------
+// Mission 1 is the warehouse mission as it always was (its own code above); the campaign gives it a story card and a debrief.
+Object.assign(MISSIONS[0], {
+  act: 1, music: undefined,
+  card: { kicker: 'ACT ONE \u00b7 BIG HILLS', title: 'The Big Break', level: 'big', mark: [80, 372], lines: [
+    'Somebody has been emptying the co-op warehouses on the Big Hills road.',
+    'Fuel, tyres, spare parts. The valley runs on them, and the shelves keep coming up bare.',
+    'Rosie runs the co-op garage and the radio. She pays riders who can fight in salvage, and today she is paying you.',
+    'Go and see who is in the first warehouse.'] },
+  reward: [['glider', 'Hang glider'], ['mg', "The Commander's machine guns"]],
+});
+
+MISSIONS.push(
+// ---------------- 2. Lookout ----------------
+{ name: 'Mission 2: Lookout', blurb: 'Knock out the clan radio on the summit at dawn', level: 'big', ready: true, camp: true, act: 1, time: 0.255, music: 2,
+  card: { kicker: 'ACT ONE \u00b7 BIG HILLS', title: 'Lookout', level: 'big', mark: [-1000, 62000], lines: [
+    'The Commander is ash, and in his wreck you found a map with a circle drawn on the top of the giant mountain.',
+    "Rosie's guess: a lookout. From up there the clan can watch every truck on every road in the valley.",
+    'Get up there before the sun does. Knock out their radio, and do not let anyone ride down to warn the others.'] },
+  brief: [[ROSIE, "Morning, sugar. That mast on the summit is how they talk to the valley."], [ROSIE, 'Knock it down before they finish their call.']],
+  reward: [['binoculars', "Scout's binoculars: clan riders marked on screen"]],
+  setup(M, K) {
+    const S = findSummit(), down = S.yaw, start = mountainPoint(S, down, 300);
+    setStart(start.x, start.z, down + Math.PI);
+    M.S = S;
+    for (let i = 0; i < 6; i++) { const a = down + 1.2 + i * 0.75, p = mountainPoint(S, a, 26 + (i % 2) * 10); tent(K, p.x, p.z, a, i % 2 ? 0x6d6a4e : 0x4f5a3a); }
+    for (let i = 0; i < 3; i++) { const p = mountainPoint(S, down + 2.4 + i * 1.3, 18); drums(K, p.x, p.z, 3); }
+    { const p = mountainPoint(S, down + Math.PI, 14); K.box(0.4, 0.6, 3, 0x4a3526, p.x, p.z, 0); addFire(p.x, K.h(p.x, p.z) + 0.3, p.z, 1.6); }
+    for (const a of [0.8, -0.8, Math.PI]) { const p = mountainPoint(S, down + a, 40); bannerAt(K, p.x, p.z, 4, down + a); }
+    // the radio mast: a lattice tower with guy wires and a red light on top
+    M.mast = propTarget(K, S.x, S.z, { name: 'Radio mast', hp: 140, hx: 1.6, hy: 13, hz: 1.6, scrap: 6 }, (g, add) => {
+      const steel = campMat(0xb7bcc2, 0.5, 0.6);
+      for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) add(new THREE.CylinderGeometry(0.1, 0.16, 26, 6), 0, sx * 0.9, 13, sz * 0.9, { mat: steel });
+      for (let y = 1; y < 26; y += 2.2) { add(new THREE.BoxGeometry(1.9, 0.08, 0.08), 0, 0, y, 0.9, { mat: steel }); add(new THREE.BoxGeometry(1.9, 0.08, 0.08), 0, 0, y, -0.9, { mat: steel }); add(new THREE.BoxGeometry(0.08, 0.08, 1.9), 0, 0.9, y, 0, { mat: steel }); add(new THREE.BoxGeometry(0.08, 0.08, 1.9), 0, -0.9, y, 0, { mat: steel }); }
+      add(new THREE.SphereGeometry(0.4, 10, 8), 0xff2a1a, 0, 26.4, 0, { glow: true });
+      add(new THREE.BoxGeometry(1.2, 0.8, 0.3), 0xd0d0d0, 0.9, 20, 0.9);
+      add(new THREE.BoxGeometry(2.6, 2, 2), 0x4b4f53, 2.4, 1, 0);                                   // the radio hut
+    });
+    M.mast.wreck = T => { T.mesh.rotation.z = 1.35; T.mesh.position.y -= 1; T.mesh.traverse(o => { if (o.isMesh) o.material = campMat(0x2a2a2a, 0.9); }); };
+    M.guards = clanWave(3, S.x, S.z, { spread: 30, hp: 12 });
+    M.timer = 150;
+    M.onTimeout = () => { if (M.mast.alive) { campSay(M, 'clan', 'Lookout to the Den. Rider on the mountain. Send everybody.'); campFail(M, 'The lookouts finished their call. The whole clan knows you are coming.'); } };
+    campObjectives(M, ['Knock down the radio mast', 'Stop the scouts reaching the valley']);
+    M.phase = 'mast';
+  },
+  step(M) {
+    if (M.phase === 'mast' && !M.mast.alive) {
+      campTick(M, 0); M.timer = null; M.phase = 'scouts';
+      const S = M.S, end = mountainPoint(S, S.yaw + 0.5, 5200); M.end = end;
+      M.marks.push({ x: end.x, y: currentLevel.height(end.x, end.z) + 30, z: end.z, label: 'Valley', kind: 'danger' });
+      M.scouts = clanWave(2, S.x + Math.sin(S.yaw) * 20, S.z + Math.cos(S.yaw) * 20, { hp: 10, power: 0.95, yaw: S.yaw, name: 'SCOUT', scrap: 4, job: r => ({ x: end.x, z: end.z }) });
+      M.scouts.forEach(r => { r.ai.mode = 'flee'; });
+      campSayList(M, [[ROSIE, "Mast's down! Two of them are bolting down the mountain."], [ROSIE, 'Run them down, sugar. Take the glider if you have to.']]);
+    }
+    if (M.phase === 'scouts') {
+      for (const r of M.scouts) if (!r.dead && !r.state.crashed && dist2(r.state, M.end.x, M.end.z) < 250) return campFail(M, 'A scout made it down to the valley.');
+      if (allClanDown()) { campTick(M, 1); campSay(M, ROSIE, "That's the lookout gone. Come on home, sugar."); campWin(M); }
+    }
+  },
+},
+// ---------------- 3. Night Haul ----------------
+{ name: 'Mission 3: Night Haul', blurb: 'Escort the fuel truck down the clan road at night', level: 'big', ready: true, camp: true, act: 1, time: 0.855, music: 0,
+  card: { kicker: 'ACT ONE \u00b7 BIG HILLS', title: 'Night Haul', level: 'big', mark: [CLAN_ROAD.w2x, CLAN_ROAD.w2z], lines: [
+    'With the lookout gone the clan is blind, for a night or two.',
+    "The co-op has a tanker of fuel stuck at the far warehouse, and the town's pumps are nearly dry.",
+    'Rosie wants it brought down the clan road tonight. You ride escort.'] },
+  brief: [[ROSIE, "Stay with the truck, honey. If it burns, the town goes dry."], [ROSIE, "They'll try to block the road. Clear anything in its way."]],
+  reward: [['armor', 'Armor plates (in the garage)']],
+  setup(M, K) {
+    nightLights(true);
+    const path = []; for (let s = ROAD.len - 20; s >= 10; s -= 18) { const q = roadAt(s); path.push([q.x, q.z]); }
+    // a timber bridge carries the road over the river gap (the truck can't jump it)
+    const gap = ROAD.jumps.find(j => j.type === 'gap');
+    let bridge = null;
+    if (gap) {
+      const s0 = gap.s - 55, s1 = gap.s + 55, half = ROAD.halfW + 1;
+      for (let s = s0; s < s1; s += 5) { const q = roadAt(s + 2.5); const p = K.add(new THREE.Mesh(new THREE.BoxGeometry(half * 2, 0.45, 5.3), campMat(0x6b4a2c))); p.position.set(q.x, q.h - 0.2, q.z); p.rotation.y = Math.atan2(q.tx, q.tz); }
+      for (let s = s0 + 10; s < s1; s += 22) { const q = roadAt(s); const bot = currentLevel.height(q.x, q.z); if (q.h - bot < 2) continue; for (const sd of [-1, 1]) { const px = q.x + q.tz * (half - 0.8) * sd, pz = q.z - q.tx * (half - 0.8) * sd; const m = K.cyl(0.35, 0.4, q.h - bot, 0x4a3526, px, pz, 0); } }
+      bridge = { x0: -1e9, x1: 1e9, z0: -1e9, z1: 1e9, y: (x, z) => { const keep = { d: ROADQ.d, s: ROADQ.s, h: ROADQ.h, lat: ROADQ.lat, i: ROADQ.i, t: ROADQ.t }; let y = -1e9; if (roadQuery(x, z) && ROADQ.s > s0 && ROADQ.s < s1 && Math.abs(ROADQ.lat) < half) y = roadAt(ROADQ.s).h + 0.05; Object.assign(ROADQ, keep); return y; } };
+      CAMP.decks.push(bridge); M.gapS = gap.s;
+    }
+    M.truck = addVehicle({ name: 'Fuel truck', path, speed: 34, kind: 'tanker', color: 0x2f5d8a, hp: 260, marker: true,
+      yf: (x, z) => { const h = currentLevel.height(x, z); return bridge ? Math.max(h, bridge.y(x, z)) : h; } });
+    M.truck.T.label = 'TRUCK';
+    // two log roadblocks, burning barrels beside them
+    M.blocks = [0.33, 0.66].map((f, i) => {
+      const s = ROAD.len * (1 - f), q = roadAt(s), a = Math.atan2(q.tx, q.tz);
+      const T = propTarget(K, q.x, q.z, { name: 'Roadblock', label: 'ROADBLOCK', hp: 70, hx: ROAD.halfW, hy: 1.2, hz: ROAD.halfW, scrap: 3 }, (g, add) => {
+        for (let k = 0; k < 4; k++) { const l = add(new THREE.CylinderGeometry(0.55, 0.6, ROAD.halfW * 2.2, 10), 0x5a3d26, 0, 0.55 + (k > 1 ? 0.95 : 0), (k % 2 - 0.5) * 1.2); l.rotation.z = Math.PI / 2; l.rotation.y = a + Math.PI / 2 - a; }
+        g.rotation.y = a + Math.PI / 2; });
+      T.ob = { x0: q.x - ROAD.halfW * 0.7, x1: q.x + ROAD.halfW * 0.7, z0: q.z - ROAD.halfW * 0.7, z1: q.z + ROAD.halfW * 0.7, y0: T.y - 3, y1: T.y + 1.5 }; CAMP.obs.push(T.ob);
+      T.s = M.truck.len * f;
+      for (const sd of [-1, 1]) { const bx = q.x + q.tz * (ROAD.halfW + 3) * sd, bz = q.z - q.tx * (ROAD.halfW + 3) * sd; K.cyl(0.55, 0.55, 1.4, 0x5a5a5a, bx, bz, 0, { solid: true }); addFire(bx, K.h(bx, bz) + 1.4, bz, 0.7, sd > 0); }
+      return T;
+    });
+    M.truck.blockAt = () => M.blocks.some(T => T.alive && T.s > M.truck.s && T.s - M.truck.s < 45);
+    M.truck.onArrive = () => { M.arrived = true; };
+    M.truck.T.onDestroy = () => campFail(M, 'The fuel truck burned.');
+    { const q = roadAt(ROAD.len - 110); setStart(q.x, q.z, Math.atan2(-q.tx, -q.tz)); }
+    M.waves = [{ f: 0.14, n: 3 }, { f: 0.45, n: 4 }, { f: 0.8, n: 4, big: true }];
+    campObjectives(M, ['Keep the fuel truck alive', { text: 'Clear the roadblocks', count: () => M.blocks.filter(b => !b.alive).length + '/2' }, 'Bring the truck to the first warehouse']);
+  },
+  step(M) {
+    const v = M.truck, f = v.s / v.len;
+    for (const w of M.waves) if (!w.done && f > w.f - 0.06) {
+      w.done = true;
+      const ahead = vehicleAt(v, Math.min(v.len, v.s + 260)), side = (Math.random() < 0.5 ? 1 : -1);
+      const job = raidJob(() => v.T, 90);
+      const riders = clanWave(w.n, ahead.x + Math.cos(ahead.yaw) * 80 * side, ahead.z - Math.sin(ahead.yaw) * 80 * side, Object.assign({ hp: 12, spread: 30 }, job));
+      if (w.big) addCampRider(Object.assign({ x: ahead.x, z: ahead.z, hp: 34, scale: 1.4, name: 'BRUISER', scrap: 8, bike: BIKES.b125 }, job));
+      campSay(M, ROSIE, w.f < 0.2 ? "Lights in the trees! Here they come." : w.f < 0.6 ? 'More of them at the river, sugar!' : "Last stretch. They're throwing everything at that truck.");
+    }
+    if (M.blocks.every(b => !b.alive)) campTick(M, 1);
+    if (M.blocks.some(b => b.alive && b.s > v.s && b.s - v.s < 60) && !M.warnBlock) { M.warnBlock = true; campSay(M, ROSIE, "Roadblock ahead! Shoot it apart or the truck can't pass."); setTimeout(() => { M.warnBlock = false; }, 20000); }
+    if (M.arrived && liveClan().length === 0) { campTick(M, 0); campTick(M, 2); campSay(M, ROSIE, "That's my rider! The town's got fuel."); campWin(M); }
+    else if (M.arrived && !M.saidArrive) { M.saidArrive = true; campSay(M, ROSIE, 'Truck is home! Clear the stragglers.'); }
+  },
+},
+// ---------------- 4. Tree Fort ----------------
+{ name: 'Mission 4: Tree Fort', blurb: 'Take the Giant Tree back from the clan', level: 'big', ready: true, camp: true, act: 1, time: 0.6, music: 4,
+  card: { kicker: 'ACT ONE \u00b7 BIG HILLS', title: 'Tree Fort', level: 'big', mark: [GT.cx, GT.cz], lines: [
+    'Kids from Saltwell used to ride the spiral up the Giant Tree on Sundays.',
+    'Now the clan has sandbags on every branch, and guns that cover the whole road.',
+    'Their lieutenant, Hatchet, has made it his. Rosie says it is time he lost it.'] },
+  brief: [[ROSIE, 'Three gun nests, one on each branch exit. Climb and clear them.'], [ROSIE, 'Hatchet will be up top. He likes to fly.']],
+  reward: [['w762', '7.62 rifle rounds (pick them in the garage)']],
+  setup(M, K) {
+    const ph = Math.PI / 2 + 0.15;
+    setStart(GT.cx + 560 * Math.cos(ph), GT.cz + 560 * Math.sin(ph), Math.atan2(-Math.cos(ph), -Math.sin(ph)) + 0.9);
+    M.nests = GT.exits.map((e, i) => {
+      const x = GT.cx + Math.cos(e.phi) * 515, z = GT.cz + Math.sin(e.phi) * 515, y = GT.y0 + e.yb;
+      const T = buildGunNest(K, x, z, y, { abs: true, open: e.phi + Math.PI, target: { name: 'Gun nest ' + (i + 1), label: 'NEST', hp: 60 } });
+      T.gunner.range = 360;
+      for (const sd of [-1, 1]) { const bx = GT.cx + Math.cos(e.phi + sd * 0.03) * 525, bz = GT.cz + Math.sin(e.phi + sd * 0.03) * 525; K.lamp(bx, bz, y + 3, 0xffb050, 0, 1, { abs: true, noLight: true }); }
+      K.sign(3, 4, drawClaw('#1b1b1f'), x + Math.cos(e.phi) * 4, z + Math.sin(e.phi) * 4, y + 6, -e.phi + Math.PI / 2, { abs: true, cw: 128, ch: 170 });
+      return T;
+    });
+    for (let i = 0; i < 6; i++) { const a = i * 1.05, x = GT.cx + Math.cos(a) * 640, z = GT.cz + Math.sin(a) * 640; bannerAt(K, x, z, 5, -a); }
+    M.guards = clanWave(4, GT.cx + 560 * Math.cos(ph + 0.3), GT.cz + 560 * Math.sin(ph + 0.3), { hp: 12, spread: 40 });
+    campObjectives(M, [{ text: 'Clear the gun nests', count: () => M.nests.filter(n => !n.alive).length + '/3' }, 'Bring down Hatchet']);
+    M.phase = 'nests';
+  },
+  step(M) {
+    if (M.phase === 'nests' && M.nests.every(n => !n.alive)) {
+      campTick(M, 0); M.phase = 'hatchet';
+      const e = GT.exits[2], x = GT.cx + Math.cos(e.phi) * 515, z = GT.cz + Math.sin(e.phi) * 515;
+      M.boss = addCampRider({ x, z, yaw: e.phi + Math.PI / 2, hp: 40, scale: 1.8, boss: true, glide: true, name: 'HATCHET', aura: false, bike: BIKES.b125, power: 1.1, scrap: 12, glideLine: "You'll never catch me in the air!" });
+      M.boss.state.pos.y = GT.y0 + e.yb + 1.3;
+      clanWave(3, GT.cx + 700, GT.cz, { hp: 12 });
+      campSayList(M, [['clan', 'Who let the co-op dog up my tree?'], [ROSIE, "That's Hatchet. Take him down, sugar."]]);
+    }
+    if (M.phase === 'hatchet' && allClanDown()) { campTick(M, 1); M.phase = 'done'; campSay(M, ROSIE, "The tree's ours again. The kids are going to love you."); campWin(M); }
+  },
+},
+// ---------------- 5. Homestead ----------------
+{ name: 'Mission 5: Homestead', blurb: 'Defend Saltwell from three waves of raiders', level: 'wavy', ready: true, camp: true, act: 2, time: 0.5, music: 0,
+  card: { kicker: 'ACT TWO \u00b7 WAVY HILLS', title: 'Homestead', level: 'wavy', mark: [260, 820], lines: [
+    'Saltwell is two hundred people, one water tower, one fuel depot and one garage.',
+    'The clan has stopped hiding. Their scout captain, Sable, is bringing riders to burn the town.',
+    'An old enduro racer named Pike rode in last night, looking for work. He may be the help you need.'] },
+  brief: [[ROSIE, "This is home, sugar. They're going for the fuel depot first."], [ROSIE, "Don't let them burn the depot or the water tower."]],
+  reward: [['pike', 'Pike rides with you as your wingman']],
+  setup(M, K) {
+    const L = CAMP.level.wavy, T0 = LEVEL_PADS.wavy[0];
+    setStart(T0.x - 150, T0.z + 4, Math.PI / 2);
+    M.depot = addTarget({ name: 'Fuel depot', label: 'DEPOT', team: 'coop', x: L.depot.x, y: currentLevel.height(L.depot.x, L.depot.z) + 3.5, z: L.depot.z, hx: 6, hy: 3.5, hz: 9, hp: 140, ring: 40, onDestroy: () => campFail(M, 'The clan burned the fuel depot.') });
+    M.tower = addTarget({ name: 'Water tower', label: 'WATER', team: 'coop', x: L.tower.x, y: currentLevel.height(L.tower.x, L.tower.z) + 19, z: L.tower.z, hx: 5.5, hy: 4, hz: 5.5, hp: 140, ring: 38, onDestroy: () => campFail(M, 'The water tower came down.') });
+    M.garage = addTarget({ name: "Rosie's garage", label: 'GARAGE', team: 'coop', x: L.garage.x, y: currentLevel.height(L.garage.x, L.garage.z) + 5, z: L.garage.z + 20, hx: 15, hy: 5, hz: 11, hp: 180, ring: 45, onDestroy: () => campFail(M, "They burned Rosie's garage.") });
+    for (const T of [M.depot, M.tower, M.garage]) T.marker = true;
+    M.wave = 0; M.waveT = secs(6);
+    campObjectives(M, [{ text: 'Hold off the raiders', count: () => Math.min(3, M.wave) + '/3' }, 'Keep the depot, tower and garage standing']);
+  },
+  step(M) {
+    const T0 = LEVEL_PADS.wavy[0];
+    if (M.waveT > 0 && --M.waveT === 0) {
+      M.wave++;
+      const src = [[T0.x - 650, T0.z + 40], [T0.x + 60, T0.z + 680], [T0.x + 680, T0.z - 160]][M.wave - 1];
+      const tgt = [M.depot, M.tower, M.garage][M.wave - 1];
+      M.riders = clanWave(M.wave === 1 ? 4 : 5, src[0], src[1], Object.assign({ hp: 12, spread: 35 }, raidJob(() => tgt.alive ? tgt : [M.depot, M.tower, M.garage].find(t => t.alive), 90)));
+      M.marks = [{ x: src[0], y: currentLevel.height(src[0], src[1]) + 12, z: src[1], label: 'RAIDERS', kind: 'danger', until: M.t + secs(12) }];
+      if (M.wave === 1) campSay(M, ROSIE, 'Dust to the west. Here they come!');
+      if (M.wave === 2) { const p = addPike(T0.x - 30, T0.z - 140, 0); M.pike = p; campSayList(M, [[PIKE, "Name's Pike. Looked like you could use a hand."], [ROSIE, "They're going for the water tower!"]]); }
+      if (M.wave === 3) {
+        M.sable = addCampRider(Object.assign({ x: src[0], z: src[1], hp: 50, scale: 1.3, palette: SABLE_PALETTE, name: 'SABLE', bike: BIKES.b125, power: 1.15, scrap: 0 }, raidJob(() => M.garage, 120)));
+        M.sable.ai.noRun = true;
+        campSayList(M, [['sable', 'Burn the garage. Leave the old woman her radio, so she can tell everyone.'], [ROSIE, "That's Sable, their scout captain. Watch her!"]]);
+      }
+    }
+    for (const k of M.marks) if (k.until && M.t > k.until) k.off = true;
+    if (M.sable && !M.sableGone) {
+      const s = M.sable;
+      if (!s.dead && !s.state.crashed && s.health < s.maxHealth * 0.35 && !s.ai.fleeing) {
+        s.ai.fleeing = true; s.ai.mode = 'flee'; const far = { x: T0.x + 1800, z: T0.z + 1400 }; s.ai.job = () => far; s.ai.foeFn = () => player.state;
+        campSayList(M, [['sable', "This isn't over, hunter. The Lynx will hear your name."], [PIKE, "She's running. Let her go, we have to hold the town."]]);
+      }
+      if (s.ai.fleeing && (dist2(player.state, s.state.pos.x, s.state.pos.z) > 700 || s.dead || s.state.crashed)) { M.sableGone = true; if (!s.dead && !s.state.crashed) s.ai.remove = true; }
+      if (s.dead || s.state.crashed) M.sableGone = true;
+    }
+    const left = liveClan().filter(r => r !== M.sable);
+    if (M.waveT === 0 && M.wave < 3 && left.length === 0) { M.waveT = secs(8); campTick(M, -1); campSay(M, ROSIE, M.wave === 1 ? "That's the first lot. More coming from the north!" : 'One more wave. Hold on, sugar.'); campRenderObjs(M); }
+    if (M.wave === 3 && left.length === 0 && M.sableGone && !M.winning) { campTick(M, 0); campTick(M, 1); campSayList(M, [[PIKE, "Not bad, Hunter. Not bad at all."], [ROSIE, 'Saltwell is still standing. Thank you, both of you.']]); campWin(M); }
+  },
+},
+// ---------------- 6. Ledger Run ----------------
+{ name: 'Mission 6: Ledger Run', blurb: 'Catch the thief with the route book before he reaches the clan', level: 'wavy', ready: true, camp: true, act: 2, time: 0.755, music: 5,
+  card: { kicker: 'ACT TWO \u00b7 WAVY HILLS', title: 'Ledger Run', level: 'wavy', mark: [-2900, 2700], lines: [
+    "Every truck the co-op runs is written in Rosie's route book: what it carries, where, and when.",
+    'This evening a clan rider walked into the garage, took it off the desk and rode away.',
+    'If that book reaches the clan, every haul in the valley is theirs for the taking.'] },
+  brief: [[ROSIE, "He's heading west for their smoke signal. Do not let him reach it!"], [PIKE, "He'll drop oil and spikes behind him. Watch the road."]],
+  reward: [['tires', 'Grippy tyres (in the garage)']],
+  setup(M, K) {
+    const L = CAMP.level.wavy, T0 = LEVEL_PADS.wavy[0];
+    setStart(T0.x + 20, T0.z - 30, -1.75);
+    M.sig = { x: -2900, z: 2700 };
+    { const gy = currentLevel.height(M.sig.x, M.sig.z); K.box(2, 1, 2, 0x4a3526, M.sig.x, M.sig.z, 0); addFire(M.sig.x, gy + 0.8, M.sig.z, 2.2); bannerAt(K, M.sig.x + 8, M.sig.z, 5, 0); }
+    M.marks.push({ x: M.sig.x, y: currentLevel.height(M.sig.x, M.sig.z) + 20, z: M.sig.z, label: 'SIGNAL', kind: 'danger' });
+    const route = [[T0.x - 300, T0.z + 120], [-400, 1000], [L.trestle.x + 40, L.trestle.z - 30], [L.trestle.x - 30, L.trestle.z + 30], [-1250, 1450], [L.gas.x + 20, L.gas.z], [L.gas.x - 60, L.gas.z + 40], [-2200, 2250], [M.sig.x, M.sig.z]];
+    let wp = 0;
+    M.thief = addCampRider({ x: T0.x - 80, z: T0.z + 20, yaw: -1.4, hp: 30, name: 'THIEF', bike: BIKES.b125, power: 1.25, scrap: 10,
+      job: r => { while (wp < route.length - 1 && dist2(r.state, route[wp][0], route[wp][1]) < 45) wp++; return { x: route[wp][0], z: route[wp][1] }; } });
+    M.thief.ai.mode = 'flee';
+    if (profileHas('pike')) M.pike = addPike(T0.x + 10, T0.z - 50, -1.6);
+    M.dropT = secs(5); M.spikeT = secs(9);
+    M.escortsSent = false;
+    campObjectives(M, ['Stop the thief before he reaches the signal fire']);
+  },
+  step(M) {
+    const th = M.thief;
+    if (!th.dead && !th.state.crashed) {
+      if (dist2(th.state, M.sig.x, M.sig.z) < 70) return campFail(M, 'The thief reached the signal fire. The route book is gone.');
+      if (--M.dropT <= 0) { M.dropT = secs(4.5 + Math.random() * 2); dropOil(th.state.pos.x - Math.sin(th.state.yaw) * 6, th.state.pos.z - Math.cos(th.state.yaw) * 6); }
+      if (--M.spikeT <= 0) { M.spikeT = secs(8 + Math.random() * 3); dropSpikes(th.state.pos.x - Math.sin(th.state.yaw) * 8, th.state.pos.z - Math.cos(th.state.yaw) * 8); }
+      if (!M.escortsSent && dist2(th.state, CAMP.level.wavy.gas.x, CAMP.level.wavy.gas.z) < 300) { M.escortsSent = true; clanWave(2, CAMP.level.wavy.gas.x - 120, CAMP.level.wavy.gas.z + 80, { hp: 12 }); campSay(M, PIKE, 'Two more at the gas station! Stay on the thief!'); }
+      if (!M.saidSpikes && player.slowUntil) { M.saidSpikes = true; campSay(M, PIKE, 'Spikes! Ride round them next time.'); }
+    } else if (!M.winning) { campTick(M, 0); campSayList(M, [[ROSIE, 'Got him! And the book is in one piece.'], [PIKE, '...Huh. That rider had a Lynx brand on his glove.']]); campWin(M); }
+    // caltrops
+    for (const sp of CAMP.spikes || []) if (!sp.hit && near(player.state, sp.x, sp.z, 4.5) && player.state.grounded !== false) { sp.hit = true; player.slowUntil = simTime + 3; player.powerMul = (player.basePowerMul || 1) * 0.45; showToast('CALTROPS!'); playThud(sp.x, player.state.pos.y, sp.z); }
+  },
+  cleanup() { CAMP.spikes = []; },
+},
+// ---------------- 7. Pike's Debt ----------------
+{ name: "Mission 7: Pike's Debt", blurb: 'A meeting at the old drive-in. Bring guns.', level: 'wavy', ready: true, camp: true, act: 2, time: 0.87, music: 2,
+  card: { kicker: 'ACT TWO \u00b7 WAVY HILLS', title: "Pike's Debt", level: 'wavy', mark: [1900, -350], lines: [
+    'Pike has a contact who says he will sell out the clan: where they sleep, where the Lynx keeps the fuel.',
+    'The meeting is at the old Starlite drive-in, after dark.',
+    'Pike says it is safe. Rosie says nothing at all, which is worse.'] },
+  brief: [[PIKE, "Hang back by the gate. I'll go talk to him at the snack bar."]],
+  setup(M, K) {
+    nightLights(true);
+    const L = CAMP.level.wavy, D = L.drivein;
+    setStart(D.x - 40, D.z - 170, 0.15);
+    for (const [dx, dz] of [[-60, -60], [60, -60], [0, 40]]) { K.box(0.3, 7, 0.3, 0x333333, D.x + dx, D.z + dz, 0, { solid: true }); K.lamp(D.x + dx, D.z + dz, 7.2, 0xffd08a, 2.2, 120); }
+    L.screen.userData.day = L.screen.material; L.screen.material = new THREE.MeshBasicMaterial({ color: 0x9fb4c8 });
+    M.pike = addPike(D.x - 30, D.z - 160, 0.1, { hp: 400 });
+    M.pike.ai.job = r => M.phase === 'meet' ? { x: L.booth.x + 6, z: L.booth.z + 12 } : null;
+    M.phase = 'meet';
+    M.contact = addCampRider({ x: L.booth.x - 10, z: L.booth.z + 20, yaw: 0, hp: 12, palette: { bike: 0x444444, jersey: 0x4b4b4b, pants: 0x222222, helmet: 0x777777, backPatch: true }, job: () => ({ x: L.booth.x - 10, z: L.booth.z + 20, brake: true }), foe: () => ({ pos: new THREE.Vector3(0, -1e5, 0), vel: new THREE.Vector3(), crashed: true }) });
+    M.contact.team = 'neutral';
+    campObjectives(M, ['Wait while Pike meets his contact']);
+    M.waitT = 0;
+  },
+  step(M) {
+    const L = CAMP.level.wavy, D = L.drivein;
+    if (M.phase === 'meet') {
+      if (near(M.pike.state, L.booth.x + 6, L.booth.z + 12, 25)) M.waitT++;
+      if (M.waitT === secs(2)) campSayList(M, [[PIKE, "Evening. You said you had something for me."], ['clan', 'I do, Pike. The Lynx says hello.']]);
+      if (M.waitT > secs(7)) {
+        M.phase = 'ambush';
+        M.contact.team = 'clan'; M.contact.ai.job = null; M.contact.ai.foeFn = null;
+        const scr = L.screen; scr.userData.mat = scr.material; scr.material = new THREE.MeshBasicMaterial({ map: (() => { const c = document.createElement('canvas'); c.width = 256; c.height = 128; drawClaw('#0b0b0b', '#e0281e')(c.getContext('2d'), 256, 128); return new THREE.CanvasTexture(c); })() });
+        M.screenOn = true;
+        clanWave(5, D.x, D.z + 90, { hp: 12, spread: 50 });
+        buildGunNest(K, L.booth.x + 6, L.booth.z, 5.3, { target: { name: 'Roof gun', label: 'GUN', hp: 50 } });
+        campObjectives(M, ['Survive the ambush', 'Protect Pike']);
+        campSayList(M, [[PIKE, "It's a setup! Hunter, they're everywhere!"], [ROSIE, 'Get out of there, both of you!']]);
+        M.wave2 = secs(20);
+      }
+    }
+    if (M.phase === 'ambush') {
+      if (M.wave2 > 0 && --M.wave2 === 0) { clanWave(4, D.x + 160, D.z - 60, { hp: 12 }); campSay(M, 'clan', 'Nobody leaves the picture show, Pike!'); }
+      if (M.wave2 === 0 && allClanDown() && !CAMP.gunners.some(g => g.T.alive)) {
+        campTick(M, 0); M.phase = 'taken';
+        const path = [[D.x - 140, D.z - 300], [D.x - 60, D.z - 120], [D.x, D.z - 40], [D.x + 60, D.z + 40], [D.x + 260, D.z + 200], [D.x + 700, D.z + 380], [D.x + 1300, D.z + 520], [D.x + 1900, D.z + 900]];
+        M.truck = addVehicle({ name: 'Clan pickup', path, speed: 30, kind: 'pickup', color: 0x1b1b1f, team: 'clan', hp: 999, invulnerable: true, onArmor: () => { if (!M.saidArmor) { M.saidArmor = true; campSay(M, ROSIE, "Bullets are bouncing off it! That thing's armored."); } } });
+        M.truck.T.label = 'PICKUP';
+        M.truck.onArrive = () => { M.gone = true; };
+        M.grabbed = false;
+        clanWave(2, D.x - 160, D.z - 260, { hp: 12 });
+        campSayList(M, [[ROSIE, "Truck coming in through the gate. They're after Pike!"]]);
+        campObjectives(M, [{ text: 'Survive the ambush', done: true }, 'Stop them taking Pike']);
+      }
+    }
+    if (M.phase === 'taken') {
+      const v = M.truck;
+      if (!M.grabbed && near(M.pike.state, v.T.x, v.T.z, 60) || !M.grabbed && v.s > v.len * 0.33) {
+        M.grabbed = true; M.pike.ai.remove = true; M.pike.dead = true;
+        campSayList(M, [[PIKE, "They've got me! Hunter, don't let them..."], ['clan', "The Lynx wants a word with his old friend."], [ROSIE, 'After that truck!']]);
+      }
+      if (M.gone) {
+        campObjectives(M, [{ text: 'Survive the ambush', done: true }, { text: 'Stop them taking Pike', done: false }]);
+        campSayList(M, [[ROSIE, "They're gone into the hills. Come home, sugar."], [ROSIE, "There's something you need to know about Pike."]]);
+        M.phase = 'end'; campWin(M);
+      }
+    }
+  },
+  cleanup(M) { const L = CAMP.level.wavy; if (L && L.screen && L.screen.userData.day) { L.screen.material = L.screen.userData.day; L.screen.userData.day = null; } },
+},
+// ---------------- 8. Red Quarry ----------------
+{ name: 'Mission 8: Red Quarry', blurb: 'Break into the quarry and bring Pike out', level: 'quarry', ready: true, camp: true, act: 3, time: 0.875, music: 3,
+  card: { kicker: 'ACT THREE \u00b7 RED QUARRY', title: 'Red Quarry', level: 'quarry', mark: [-90, 5], lines: [
+    'Rosie told you the rest. Years ago Pike rode with the Cat Slash clan. He left owing the Lynx, and the Lynx does not forget.',
+    'The clan has dragged him to its workshop at the bottom of the old red quarry.',
+    'Floodlights, a fence with power in it, guns on the benches, and Sable on the conveyor with her long rifle.'] },
+  brief: [[ROSIE, 'Kill the two generators. That cuts the lights and the power to the gate.'], [ROSIE, "Then go get our boy. He'll be slow, his bike is wrecked."]],
+  reward: [['hunter', "Sable's rifle (pick it in the garage)"]],
+  setup(M, K) {
+    nightLights(true);
+    const L = CAMP.level.quarry, fy = L.floorY;
+    setStart(0, -1120, 0);
+    M.floods = [[160, -120], [-170, 120], [0, 180], [-40, -170]].map(([x, z]) => { const l = new THREE.PointLight(0xfff0d0, 2.6, 420, 1.6); l.position.set(x, L.floorY + 23, z); CAMP.group.add(l); return l; });
+    M.gens = [generator(K, -55, -75, 'Generator'), generator(K, -40, 95, 'Generator')];
+    M.gens.forEach(g => { g.label = 'GENERATOR'; });
+    // the yard fence and its powered gate
+    const yx = L.yard.x, yz = L.yard.z;
+    for (const [x0, z0, x1, z1] of [[yx - 30, yz - 55, yx - 30, yz + 55], [yx - 30, yz + 55, yx + 25, yz + 55], [yx - 30, yz - 55, yx + 25, yz - 55], [yx + 25, yz - 55, yx + 25, yz - 12], [yx + 25, yz + 12, yx + 25, yz + 55]]) {
+      const n = Math.round(Math.hypot(x1 - x0, z1 - z0) / 4);
+      for (let i = 0; i <= n; i++) K.box(0.25, 4, 0.25, 0x777777, x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n, 0);
+      const w = K.add(new THREE.Mesh(new THREE.BoxGeometry(Math.abs(x1 - x0) + 0.1, 3.6, Math.abs(z1 - z0) + 0.1), new THREE.MeshStandardMaterial({ color: 0x9aa3ad, transparent: true, opacity: 0.25, roughness: 0.6, metalness: 0.4 })), false);
+      w.position.set((x0 + x1) / 2, fy + 2, (z0 + z1) / 2);
+      K.obs.push({ x0: Math.min(x0, x1) - 0.3, x1: Math.max(x0, x1) + 0.3, z0: Math.min(z0, z1) - 0.3, z1: Math.max(z0, z1) + 0.3, y0: fy - 1, y1: fy + 4 });
+    }
+    M.gate = propTarget(K, yx + 25, yz, { name: 'Yard gate', label: 'GATE', hp: 80, hx: 1, hy: 2, hz: 12, solid: true, invulnerable: true, scrap: 2, onArmor: () => { if (!M.saidGate) { M.saidGate = true; campSay(M, ROSIE, "The gate's live, sugar. Kill the generators first."); } } }, (g, add) => {
+      for (let i = -11; i <= 11; i += 2) add(new THREE.BoxGeometry(0.3, 4, 0.3), 0x8a8f94, 0, 2, i, { metal: 0.6 });
+      add(new THREE.BoxGeometry(0.5, 0.5, 24), 0xffd24a, 0, 3.8, 0); add(new THREE.BoxGeometry(0.5, 0.5, 24), 0xffd24a, 0, 0.5, 0); });
+    // Pike's cage between the sheds
+    M.cageAt = { x: yx - 2, z: yz };
+    M.cage = K.box(4, 4, 4, 0x777777, M.cageAt.x, M.cageAt.z, 0, { mat: new THREE.MeshStandardMaterial({ color: 0x555a5e, wireframe: true }) });
+    M.pikeFig = K.box(0.7, 1.8, 0.5, 0x9c6b3a, M.cageAt.x, M.cageAt.z, 0);
+    M.marks.push({ x: M.cageAt.x, y: fy + 6, z: M.cageAt.z, label: 'PIKE', kind: 'ally' });
+    // Sable on the conveyor gantry, guns on the benches, riders on the floor
+    M.sable = addGunner({ name: 'Sable', label: 'SABLE', x: L.gantry.x, y: L.gantry.y + 1, z: L.gantry.z, hp: 70, hx: 1, hy: 1.4, hz: 1, cal: CALIBERS.hunter, rate: 0.9, spread: 0.0015, range: 520, scrap: 10, mesh: (() => {
+      const g = new THREE.Group(); g.position.set(L.gantry.x, L.gantry.y, L.gantry.z); K.group.add(g);
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.1, 0.4), campMat(0x3a1636)); b.position.y = 1.2; g.add(b);
+      const h = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 10), campMat(0xb32d54, 0.4)); h.position.y = 2.0; g.add(h);
+      const r = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 2.4), campMat(0x2a2a2a, 0.4, 0.6)); r.position.set(0.2, 1.5, 0.6); g.add(r); return g; })(), wreck: T => { T.mesh.rotation.x = 1.4; } });
+    M.sable.head = M.sable.mesh;
+    M.sable.onDestroy = () => campSay(M, 'sable', "You... you're as bad as he is...");
+    for (const [x, z] of [[300, -300], [-330, 250], [210, 380]]) buildGunNest(K, x, z, 0, { target: { name: 'Gun nest', label: 'NEST', hp: 60 } });
+    clanWave(4, 40, -40, { hp: 12, spread: 60 });
+    campObjectives(M, [{ text: 'Destroy the generators', count: () => M.gens.filter(g => !g.alive).length + '/2' }, 'Break the yard gate', 'Free Pike', 'Take down Sable', 'Get Pike out of the pit']);
+    M.phase = 'gens';
+  },
+  cleanup() { const L = CAMP.level.quarry; if (L) for (const f of L.flood) f.visible = true; },
+  step(M) {
+    const L = CAMP.level.quarry;
+    if (M.phase === 'gens' && M.gens.every(g => !g.alive)) {
+      M.phase = 'gate'; campTick(M, 0); M.gate.invulnerable = false;
+      for (const f of L.flood) f.visible = false; for (const l of M.floods) l.intensity = 0;
+      campSayList(M, [[ROSIE, "Lights are out and the gate's dead. Knock it down!"]]);
+    }
+    if (M.phase === 'gate' && !M.gate.alive) { M.phase = 'free'; campTick(M, 1); }
+    if (M.phase === 'free' && near(player.state, M.cageAt.x, M.cageAt.z, 14)) {
+      M.phase = 'out'; campTick(M, 2); M.cage.visible = false; M.pikeFig.visible = false; M.marks.length = 0;
+      M.pike = addPike(M.cageAt.x + 6, M.cageAt.z, Math.PI / 2, { hp: 70, power: 0.8 });
+      const route = [[-10, -60], [0, -220], [0, -500], [0, -800], [0, -1080]]; let wp = 0;
+      M.pike.ai.job = r => { if (r.ai.foe && !r.ai.foe.crashed && dist2(r.ai.foe, r.state.pos.x, r.state.pos.z) < 60) return null; while (wp < route.length - 1 && dist2(r.state, route[wp][0], route[wp][1]) < 30) wp++; return { x: route[wp][0], z: route[wp][1] }; };
+      M.exit = { x: 0, z: -1080 }; M.marks.push({ x: 0, y: currentLevel.height(0, -1080) + 10, z: -1080, label: 'EXIT', kind: 'goal' });
+      M.onCoopDown = r => { if (r === M.pike) campFail(M, 'Pike went down. They have him again.'); };
+      clanWave(3, 0, -760, { hp: 12, spread: 40 });
+      campSayList(M, [[PIKE, "Hunter! I knew you'd come. Bike's half dead, but she'll ride."], [ROSIE, 'Up the haul ramp, both of you. Riders coming down to meet you.']]);
+    }
+    if (!M.sable.alive) campTick(M, 3);
+    if (M.phase === 'out' && near(M.pike.state, M.exit.x, M.exit.z, 50)) {
+      campTick(M, 4);
+      if (!M.sable.alive && !M.winning) { campSayList(M, [[PIKE, "I owe you one. More than one."], [ROSIE, "Now we finish this. The Lynx is up on the big mountain."]]); campWin(M); }
+      else if (!M.saidSable) { M.saidSable = true; campSay(M, ROSIE, "Pike's out! Now take Sable off that gantry."); }
+    }
+  },
+},
+// ---------------- 9. Snowline Pass ----------------
+{ name: 'Mission 9: Snowline Pass', blurb: 'Stop the fuel convoy before it crosses the gorge', level: 'pass', ready: true, camp: true, act: 3, time: 0.36, music: 0,
+  card: { kicker: 'ACT THREE \u00b7 SNOWLINE PASS', title: 'Snowline Pass', level: 'pass', mark: [0, 700], lines: [
+    'Every drop of fuel the clan ever stole is going up to their fortress on the summit, over Snowline Pass.',
+    'Two tankers, with outriders, crossing the old timber bridge over the gorge this morning.',
+    "If they get across, the Lynx can hold that mountain all winter. The road is snow. Your tyres won't like it."] },
+  brief: [[ROSIE, 'Both tankers, sugar. Neither of them crosses that bridge.'], [PIKE, "There's charges under the bridge from the old days. Blow them if you have to."]],
+  reward: [['b125', 'The 125cc two-stroke (pick it in the garage)']],
+  setup(M, K) {
+    const path = []; for (let z = -2000; z <= 2400; z += 20) path.push([passRoadX(z), z]);
+    const yf = (x, z) => { const L = CAMP.level.pass, on = L && L.bridge && !L.bridge.deck.off && Math.abs(z - PASS.gorgeZ) < PASS.bridgeHalf; return on ? passRoadY(z) + 0.05 : Math.max(passRoadY(z) - 0.2, currentLevel.height(x, z)); };
+    setStart(passRoadX(-2350), -2350, 0);
+    M.trucks = [0, 1].map(i => addVehicle({ name: 'Tanker ' + (i + 1), path, s: 140 - i * 40, speed: 26, kind: 'tanker', color: 0x1b1b1f, team: 'clan', hp: 260, scrap: 10, yf }));
+    M.trucks.forEach(v => { v.T.label = 'TANKER'; v.onArrive = () => campFail(M, 'A tanker reached the summit road. The Den has its fuel.'); });
+    const bS = M.trucks[0].len * ((PASS.gorgeZ - PASS.bridgeHalf + 2000) / 4400);
+    M.bridgeS = [bS, bS + PASS.bridgeHalf * 2];
+    for (const v of M.trucks) v.blockAt = () => CAMP.level.pass.bridge.deck.off && v.s < M.bridgeS[0] && v.s > M.bridgeS[0] - 40;
+    const C = CAMP.level.pass.chargeAt;
+    M.charges = addTarget({ name: 'Bridge charges', label: 'CHARGES', x: C.x, y: C.y, z: C.z, hx: 1.2, hy: 0.8, hz: 1.6, hp: 25, burn: false, onDestroy: () => blowBridge(M) });
+    M.chargeMesh = K.box(1.6, 1.2, 2.6, 0xb5271f, C.x, C.z, C.y - 0.6, { abs: true });
+    M.charges.mesh = M.chargeMesh;
+    M.outriders = [0, 1, 2, 3].map(i => addCampRider({ x: passRoadX(-1820 - i * 30) + (i % 2 ? 6 : -6), z: -1820 - i * 30, yaw: 0, hp: 12, bike: BIKES.b125,
+      job: r => { const v = M.trucks[i % 2]; if (v.dead || dist2(player.state, r.state.pos.x, r.state.pos.z) < 160) return null; const q = vehicleAt(v, Math.min(v.len, v.s + 30 - i * 14)); return { x: q.x + (i % 2 ? 7 : -7), z: q.z }; } }));
+    campObjectives(M, [{ text: 'Destroy both tankers', count: () => M.trucks.filter(v => v.dead).length + '/2' }]);
+  },
+  step(M) {
+    if (M.trucks.every(v => v.dead) && !M.winning) { campTick(M, 0); campSayList(M, [[ROSIE, "That's all their fuel, burning in the snow."], [PIKE, "Now there's just him. Let's go see the Lynx."]]); campWin(M); }
+    const lead = Math.max(...M.trucks.filter(v => !v.dead).map(v => v.s), 0);
+    if (!M.warnBridge && lead > M.bridgeS[0] - 500) { M.warnBridge = true; campSay(M, PIKE, "They're nearly at the bridge! The charges, Hunter, under the deck!"); }
+  },
+  cleanup() { collapseBridge(false); },
+},
+// ---------------- 10. The Den ----------------
+{ name: 'Mission 10: The Den', blurb: 'Storm the summit fortress and face the Lynx', level: 'big', ready: true, camp: true, act: 3, time: 0.715, music: 0,
+  card: { kicker: 'ACT THREE \u00b7 THE SUMMIT', title: 'The Den', level: 'big', mark: [-1000, 62000], lines: [
+    'Where the lookout stood, the clan has built a fortress out of everything it ever stole: shipping containers, truck parts, a gate made from a bulldozer blade.',
+    "The Lynx is inside. No fuel is coming. The clan's riders are tired and scared, and so are you.",
+    'Pike rides beside you, and two of the co-op boys behind. Up the mountain, one last time.'] },
+  brief: [[ROSIE, "Break the gate, burn the fuel tanks, and he'll have to come out."], [PIKE, "Leave the Lynx to us, Hunter. Well. To you."]],
+  setup(M, K) {
+    const S = findSummit(), down = S.yaw, start = mountainPoint(S, down, 700);
+    setStart(start.x, start.z, down + Math.PI);
+    M.S = S;
+    // square walls of containers, the gate on the side that faces down the mountain
+    const half = 56, side = Math.round(((down % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / (Math.PI / 2)) % 4;     // 0 +z, 1 +x, 2 -z, 3 -x
+    const cMat = texMat('container', 2, 1, 0.7, 0.3), cMat2 = cMat.clone(); cMat2.color = new THREE.Color(0x6688aa);
+    const wall = (x0, z0, x1, z1, gate) => { const n = Math.round(Math.hypot(x1 - x0, z1 - z0) / 12); for (let i = 0; i < n; i++) { const t = (i + 0.5) / n, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t; if (gate && Math.abs(t - 0.5) < 0.09) continue; const along = Math.abs(x1 - x0) > 1; for (let lv = 0; lv < (i % 3 === 1 ? 2 : 1); lv++) { const m = K.box(along ? 12 : 2.6, 2.6, along ? 2.6 : 12, 0, x, z, lv * 2.6, { mat: (i + lv) % 2 ? cMat : cMat2, solid: lv === 0 }); } } };
+    const sx = S.x, sz = S.z, corners = [[sx - half, sz + half, sx + half, sz + half], [sx + half, sz + half, sx + half, sz - half], [sx + half, sz - half, sx - half, sz - half], [sx - half, sz - half, sx - half, sz + half]];
+    corners.forEach((c, i) => wall(c[0], c[1], c[2], c[3], i === side));
+    const gc = [[sx, sz + half], [sx + half, sz], [sx, sz - half], [sx - half, sz]][side], gAlong = side % 2 === 0;
+    M.gate = propTarget(K, gc[0], gc[1], { name: 'Gate', label: 'GATE', hp: 160, hx: gAlong ? 7 : 1.4, hy: 3, hz: gAlong ? 1.4 : 7, solid: true, scrap: 4 }, (g, add) => {
+      add(new THREE.BoxGeometry(gAlong ? 13 : 1.2, 5.5, gAlong ? 1.2 : 13), 0xd9a521, 0, 2.75, 0, { metal: 0.5, rough: 0.5 });
+      for (let i = -2; i <= 2; i++) add(new THREE.BoxGeometry(gAlong ? 0.4 : 1.4, 5.8, gAlong ? 1.4 : 0.4), 0x2a2a2a, gAlong ? i * 2.6 : 0, 2.9, gAlong ? 0 : i * 2.6); });
+    M.tanks = [[-22, -18], [20, -24], [-4, 26]].map(([dx, dz], i) => propTarget(K, sx + dx, sz + dz, { name: 'Fuel tank', label: 'FUEL', hp: 120, hx: 3, hy: 3, hz: 3, solid: true, scrap: 5 }, (g, add) => {
+      add(new THREE.CylinderGeometry(2.8, 2.8, 6, 18), 0xc9ccd1, 0, 3, 0, { metal: 0.5, rough: 0.4 }); add(new THREE.CylinderGeometry(2.85, 2.85, 0.8, 18), 0xb5271f, 0, 4.5, 0); }));
+    for (const [dx, dz] of [[-half + 6, -half + 6], [half - 6, half - 6], [half - 6, -half + 6], [-half + 6, half - 6]]) {
+      const x = sx + dx, z = sz + dz; for (const ox of [-1.5, 1.5]) for (const oz of [-1.5, 1.5]) K.box(0.3, 12, 0.3, 0x777777, x + ox, z + oz, 0); K.box(4, 0.4, 4, 0x4a3526, x, z, 12, { solid: false }); K.box(1.4, 1, 1.4, 0x222222, x, z, 12.4); K.lamp(x, z, 13.4, 0xfff3d0, 0, 1, { noLight: true, size: 0.6 });
+    }
+    for (const a of [0.5, 2, 3.6, 5]) { const p = mountainPoint(S, a, 18); addFire(p.x, K.h(p.x, p.z) + 0.3, p.z, 1.4, a < 3); }
+    K.sign(30, 20, drawClaw(null, '#b3261e'), sx + 0.1, sz - half - 30, 14, Math.PI, { cw: 256, ch: 170, transparent: true });
+    for (const a of [down + 0.3, down - 0.3]) { const p = mountainPoint(S, a, half + 10); bannerAt(K, p.x, p.z, 6, a); }
+    M.nests = [[-12, 0], [12, 8]].map(([dx, dz]) => buildGunNest(K, sx + dx, sz + dz, 0, { target: { name: 'Gun nest', label: 'NEST', hp: 60 } }));
+    clanWave(5, sx, sz, { hp: 12, spread: 30 });
+    M.team = [addPike(start.x + 10, start.z, down + Math.PI, { hp: 90 })];
+    for (const o of [-14, 14]) M.team.push(addCampRider({ x: start.x + o, z: start.z - 12, yaw: down + Math.PI, team: 'coop', hp: 24, power: 1.1 }));
+    M.wave2 = false;
+    campObjectives(M, ['Break the gate', { text: 'Burn the fuel tanks', count: () => M.tanks.filter(t => !t.alive).length + '/3' }, 'Defeat the Lynx']);
+    M.phase = 'assault';
+  },
+  step(M) {
+    const S = M.S;
+    if (!M.wave2 && near(player.state, S.x, S.z, 260)) { M.wave2 = true; const p = mountainPoint(S, S.yaw + 1.6, 200); clanWave(4, p.x, p.z, { hp: 14 }); campSay(M, 'clan', 'Hold the wall! Hold the wall!'); }
+    if (!M.gate.alive) campTick(M, 0);
+    if (M.phase === 'assault' && !M.gate.alive && M.tanks.every(t => !t.alive)) {
+      campTick(M, 1); M.phase = 'lynx';
+      M.lynx = addCampRider({ x: S.x, z: S.z, yaw: S.yaw, hp: 150, scale: 3.8, aura: true, boss: true, glide: true, palette: LYNX_PALETTE, bike: BIKES.b125, power: 0.8, name: 'THE LYNX', scrap: 25, glideLine: 'This mountain is mine! Catch me if you can, hunter!' });
+      campSayList(M, [['lynx', 'Pike. You brought me a hunter. How thoughtful.'], [PIKE, "It's over, Lynx. Your fuel's gone."], ['lynx', 'Then I will take it out of you.']]);
+    }
+    if (M.phase === 'lynx' && (M.lynx.dead || M.lynx.state.crashed) && M.lynx.ai.mode !== 'fall') {
+      campTick(M, 2); M.phase = 'end';
+      campSayList(M, [[ROSIE, "He's down! Sugar, he's down!"], [PIKE, 'The road over the mountain is open. Let\'s go home.']]);
+      campWin(M);
+    }
+  },
+  epilogue: { kicker: 'EPILOGUE', title: 'The Road Is Open', level: 'big', lines: [
+    'The Lynx came down in the valley at sundown, and the fuel on the summit burned all night. You could see it from Saltwell.',
+    'The Cat Slash clan scattered. Some went over the mountains. A few turned up at the co-op asking for work, and Rosie gave it to them.',
+    'Pike paid off his debt the only way he knew how. He rides the haul trucks now, and he waves every time he passes the garage.',
+    'And you? Rosie keeps your bay clear and the coffee hot. Somewhere out there, there is always another road.'] },
+},
+);
+
+// ---- Hazards the thief drops ----------------------------------------------------------------------------
+function dropOil(x, z) {
+  const y = getTerrainHeight(x, z);
+  const m = new THREE.Mesh(new THREE.CircleGeometry(6, 20), new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.05, metalness: 0.6, transparent: true, opacity: 0.85, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2; m.position.set(x, y + 0.12, z); m.renderOrder = 2; CAMP.group.add(m);
+  CAMP_HAZ.push({ x, z, r: 6, until: simTime + 25, mesh: m });
+}
+function dropSpikes(x, z) {
+  const y = getTerrainHeight(x, z), g = new THREE.Group(); g.position.set(x, y, z); CAMP.group.add(g);
+  for (let i = 0; i < 14; i++) { const c = new THREE.Mesh(new THREE.TetrahedronGeometry(0.35), campMat(0x9a9a9a, 0.4, 0.8)); c.position.set((Math.random() - 0.5) * 7, 0.2, (Math.random() - 0.5) * 7); c.rotation.set(Math.random() * 3, Math.random() * 3, 0); g.add(c); }
+  (CAMP.spikes = CAMP.spikes || []).push({ x, z, hit: false, g });
+}
+// Mission 9: the charges go off and the bridge falls, with anything on it
+function blowBridge(M) {
+  const L = CAMP.level.pass; collapseBridge(true);
+  spawnFlash(L.bridge.x, passRoadY(PASS.gorgeZ), PASS.gorgeZ); spawnPuffs(L.bridge.x, passRoadY(PASS.gorgeZ), PASS.gorgeZ, 120, 'blast'); spawnPuffs(L.bridge.x, passRoadY(PASS.gorgeZ), PASS.gorgeZ, 60, 'flame');
+  playWreckBoom(L.bridge.x, passRoadY(PASS.gorgeZ), PASS.gorgeZ); setTimeout(() => playWreckBoom(L.bridge.x, passRoadY(PASS.gorgeZ), PASS.gorgeZ), 300);
+  for (const v of M.trucks) if (!v.dead && v.s > M.bridgeS[0] - 6 && v.s < M.bridgeS[1] + 6) { v.fallY = v.mesh.position.y; v.falling = true; destroyTarget(v.T); }
+  campSay(M, PIKE, 'There she goes! Now finish whatever is still on this side.');
+}
+
+// ---- Rosie's garage: the parts you can buy with scrap, the rounds you load and the bike you ride ----------
+function campRefreshGarage() {
+  const el = document.getElementById('ms-parts'); if (!el) return;
+  const c = profile.camp || campProfileDefaults();
+  document.getElementById('ms-scrap').textContent = 'SCRAP ' + (c.scrap || 0);
+  let html = '';
+  for (const P of PARTS) {
+    const lvl = c.parts[P.id] || 0, max = P.costs.length, locked = P.unlock && !profileHas(P.unlock), cost = P.costs[lvl];
+    html += '<div class="part' + (locked ? ' locked' : '') + '"><span>' + P.name + '</span><button data-part="' + P.id + '"' + (locked || lvl >= max || !profile.name || c.scrap < cost ? ' disabled' : '') + '>' +
+      (locked ? 'LOCKED' : lvl >= max ? 'MAXED' : 'BUY ' + cost) + '</button><span class="pips">' + '\u25A0'.repeat(lvl) + '\u25A1'.repeat(max - lvl) + '</span><small>' + (locked ? 'Win it in the campaign' : P.desc) + '</small></div>';
+  }
+  const ammo = [['mm9', '9mm Full-Auto', true], ['w762', '7.62x39 Full-Auto', profileHas('w762')], ['hunter', "Sable's Rifle (gun 1)", profileHas('hunter')]].filter(a => a[2]);
+  if (ammo.length > 1) html += '<div class="part"><span>Rounds</span><select id="ms-ammo">' + ammo.map(a => '<option value="' + a[0] + '"' + (campAmmoChoice() === a[0] ? ' selected' : '') + '>' + a[1] + '</option>').join('') + '</select><small>What the guns are loaded with</small></div>';
+  el.innerHTML = html;
+  el.querySelectorAll('button[data-part]').forEach(b => b.addEventListener('click', e => {
+    e.target.blur(); const P = PARTS.find(p => p.id === b.dataset.part), lvl = c.parts[P.id] || 0, cost = P.costs[lvl];
+    if (c.scrap < cost) return; c.scrap -= cost; c.parts[P.id] = lvl + 1; campSaveProfile(); playScrapPickup(); campRefreshGarage();
+  }));
+  const am = document.getElementById('ms-ammo'); if (am) am.addEventListener('change', e => { c.ammo = e.target.value; campSaveProfile(); e.target.blur(); applyWorkshopLook(); });
+  // the bike: the 80cc to start, the 125 once Snowline Pass is won
+  const has125 = profileHas('b125'), nx = document.getElementById('ms-next'), bk = campBikeChoice();
+  nx.disabled = !has125; nx.title = has125 ? 'Switch bike' : 'Locked';
+  document.getElementById('ms-bikename').textContent = bk === 'b125' ? '125cc 2-Stroke' : '80cc 4-Stroke';
+  const a = campAmmoChoice(), mg = !!profile.mg, calName = id => CALIBERS[id].name;
+  const t1 = document.getElementById('ms-gun1-text'); if (t1) t1.innerHTML = 'Gun 1 &mdash; ' + (mg || a === 'hunter' ? calName(a) : '9mm Semi-Auto');
+  const b = a === 'hunter' ? (profileHas('w762') ? 'w762' : 'mm9') : a;
+  [[2, 'Forward'], [3, 'Rear']].forEach(([n, nm]) => { const t = document.getElementById('ms-gun' + n + '-text'); if (t) t.innerHTML = 'Gun ' + n + ' &mdash; ' + nm + (mg ? ' ' + calName(b) : ' (locked)'); });
+}
+document.getElementById('ms-next').addEventListener('click', e => {
+  e.target.blur(); if (!profileHas('b125')) return;
+  profile.camp.bike = campBikeChoice() === 'b125' ? 'b80' : 'b125'; campSaveProfile(); campRefreshGarage();
+});
+campOnLevel(currentLevel);
+// ==== CAMPAIGN END
 
 /* ============================================================================
    BOT INTERFACE (only when the page is opened with ?bot=1): lets a script drive the game for testing.
