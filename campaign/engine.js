@@ -342,7 +342,7 @@
       if (d < 7 && pv < 8) return go(s.pos.x + Math.sin(yaw) * 20, s.pos.z + Math.cos(yaw) * 20, 0); return go(x + ps.vel.x * K * 0.5 + Math.sin(yaw) * 10, z + ps.vel.z * K * 0.5 + Math.cos(yaw) * 10, d > 40 ? ai.top * 1.15 : clamp(pv + a * 1.2, 8, ai.top * 1.1));
     },
     // follow: stay close to a leader / along a route at an easy pace (hurt or guarded people)
-    follow(r) { const ai = r.ai, s = r.state, L = ai.lead || player, p = foePos(L), d = dist2(p, s.pos); if (ai.route) { const q = ai.route.near(s.pos.x, s.pos.z, ai.rs); ai.rs = q.s; const me = q.s, him = ai.route.near(p.x, p.z).s, t = ai.route.at(Math.min(ai.route.len, q.s + 22)); return go(t.x, t.z, me > him + 45 ? 0 : d > 110 && me > him ? 14 : ai.easy || 52); } return go(p.x, p.z, d < 13 ? 0 : Math.min(ai.easy || 60, 20 + d)); },
+    follow(r) { const ai = r.ai, s = r.state, L = ai.lead || player, p = foePos(L), d = dist2(p, s.pos); if (ai.route) { const q = ai.route.near(s.pos.x, s.pos.z, ai.rs), o = ai.route.at(ai.rs || 0); ai.off = q.d > 26 || s.pos.y < getTerrainHeight(o.x, o.z) - 14 ? (ai.off || 0) + DT : 0; if (ai.off > 3) { ai.off = 0; hop(r, o.x, o.z, Math.atan2(o.tx, o.tz)); } else if (!ai.off) ai.rs = q.s; const me = q.s, him = ai.route.near(p.x, p.z).s, t = ai.route.at(Math.min(ai.route.len, q.s + 22)); return go(t.x, t.z, me > him + 90 ? 0 : d > 130 && me > him ? 22 : ai.easy || 52); } return go(p.x, p.z, d < 13 ? 0 : Math.min(ai.easy || 60, 20 + d)); },
     still(r) { const s = r.state; return go(s.pos.x + Math.sin(s.yaw) * 9, s.pos.z + Math.cos(s.yaw) * 9, 0); },
   };
   CAMP.stepRider = r => {
@@ -531,7 +531,15 @@
     win() { if (this.over) return; this.over = 'win'; this.overT = 0.4; }
     // --- the clockwork
     start() { const m = this.m; if (m.build) m.build(this); for (let i = 0; i < this.stage; i++) if (m.stages[i].skip) m.stages[i].skip(this); this.world.finishLights(); this.enter(this.stage); }
-    enter(i) { this.stage = i; const st = this.m.stages[i]; if (!st) { this.win(); return; } botEvent('stage', i + ' ' + st.name); if (i === 0 || this.fresh !== false) { if (st.at) st.at(this); } this.fresh = false; this.gen = { g: st.run(this), w: null }; }
+    // roads with a long drop beside them (a stage's `tow`): fall off, land, and Rosie's winch puts the bike back on the road where it left it
+    winch(R) {
+      this.wt = (this.wt || 0) + DT; if (this.wt < 0.25) return; const dt = this.wt, s = player.state, p = s.pos; this.wt = 0; if (CAMP.cut || player.glider.on || s.crashed) return; const T = this.tw || (this.tw = { off: 0 });
+      let bd = 1e9, bi = 0; for (let i = 0; i < R.p.length; i++) { const q = R.p[i], d = Math.hypot(q.x - p.x, q.z - p.z, q.y === undefined ? 0 : (q.y - p.y)); if (d < bd) { bd = d; bi = i; } }
+      if (bd < 26 && s.grounded && (!T.good || p.y > T.good.y - 45 || R.p[bi].s > T.good.s)) { if (T.told && !T.off) T.told = 0; T.off = 0; T.good = { s: R.p[bi].s, y: p.y }; return; }
+      if (!T.good || p.y > T.good.y - 45) { T.off = 0; return; } if (!s.grounded) return; T.off += dt; if (!T.told) { T.told = 1; CAMP.toast("Rosie's winch is hooking you up", '#ffd27a'); S.tape(); this.bark('rosie', pick(['Hold still, sugar. The winch has you.', 'Nobody saw that. Winching you up.', 'And that is why we stay off the edge.']), 'winch', 5); }
+      if (T.off > 2.6) { const hp = this.hp, q = R.at(Math.max(0, T.good.s - 60)); T.off = 0; T.told = 0; this.hp = player.health; this.put(q.x, q.z, Math.atan2(q.tx, q.tz), { y: q.y, speed: 12 }); this.hp = hp; T.good.y = player.state.pos.y; botEvent('winch', String(Math.round(q.s))); }
+    }
+    enter(i) { this.stage = i; this.tw = null; const st = this.m.stages[i]; if (!st) { this.win(); return; } botEvent('stage', i + ' ' + st.name); if (i === 0 || this.fresh !== false) { if (st.at) st.at(this); } this.fresh = false; this.gen = { g: st.run(this), w: null }; }
     pump(c) {
       for (let n = 0; n < 40; n++) { if (typeof c.w === 'number') { c.w -= DT; if (c.w > 0) return false; } else if (typeof c.w === 'function') { if (!c.w()) return false; } c.w = null; const r = c.g.next(); if (r.done) return true; c.w = r.value === undefined ? 0 : r.value; if (typeof c.w === 'number' && c.w <= 0) return false; } return false;
     }
@@ -540,6 +548,7 @@
       if (this.over) { this.overT -= DT; if (this.overT <= 0 && this.over === 'win') { this.over = 'won'; missionSuccess(); } else if (this.overT <= 0 && this.over === 'fail') { this.over = 'failed'; crashBanner.style.display = 'none'; game.missionFailed = true; CAMP.showFail && CAMP.showFail(this); setPaused(true); } return; }
       if (this.clock && !CAMP.cut) { const k = this.clock; k.t -= DT; if (k.t <= 0) { this.clock = null; if (k.onEnd) k.onEnd(); } }
       if (this.m.tick) this.m.tick(this);
+      const tow = !this.over && this.m.stages[this.stage] && this.m.stages[this.stage].tow; if (tow) this.winch(tow(this));
       for (let i = this.bg.length - 1; i >= 0; i--) if (this.pump(this.bg[i])) this.bg.splice(i, 1);
       if (this.over) return; if (this.gen && this.pump(this.gen)) { if (this.over) return; if (this.stage + 1 >= this.m.stages.length) this.win(); else { this.enter(this.stage + 1); if (this.stage > 0 && this.m.stages[this.stage].save !== false) { this.saved = this.stage; this.hp = Math.max(45, player.health); this.scrapAt = this.scrap; this.checkpoint(); } } }
     }
@@ -555,6 +564,13 @@
   CAMP.skipCut = () => { if (!CAMP.cut || CAMP.cut.o.noSkip) return; CAMP.shutUp(); endCut(); };
   CAMP.action = a => { if (!CAMP.cut) return false; if (a === 'fire' || a === 'glider' || a === 'reset') CAMP.skipCut(); return a !== 'mute'; };
   CAMP.beforePlayer = c => { if (CAMP.cut || (run() && run().over)) { const sp = Math.hypot(player.state.vel.x, player.state.vel.z); if (!(CAMP.cut && CAMP.cut.o.roll)) { c.gas = false; c.gasAmt = 0; c.brake = sp > 1; c.brakeAmt = 0.5; c.steer = 0; c.kGas = c.kBrake = 0; } c.fire = false; c.jet = 0; } };
+
+  // looped out against a wall: get back on facing the way that is easiest to ride, so the next twist of the throttle is not the same crash again
+  const bailDone = endBail;
+  endBail = (r, silent) => {
+    bailDone(r, silent); if (silent || r !== player || !run()) return; const s = r.state, p = s.pos, h = a => getTerrainHeight(p.x + Math.sin(a) * 5, p.z + Math.cos(a) * 5) - getTerrainHeight(p.x, p.z); if (h(s.yaw) < 3) return;
+    let best = s.yaw, bs = 1e9; for (let i = 1; i < 16; i++) { const o = (i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI / 8, q = Math.max(0, h(s.yaw + o)) * 2 + Math.abs(h(s.yaw + o)) + Math.abs(o) * 0.8; if (q < bs) { bs = q; best = s.yaw + o; } } s.yaw = best;
+  };
 
   // ---- hooks called by the main file
   CAMP.up = k => (profile.camp && profile.camp.up && profile.camp.up[k]) || 0;
