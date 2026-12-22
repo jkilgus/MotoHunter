@@ -287,6 +287,7 @@
     return { gas, brake: boxed ? sp > 5 : sp > w * 1.2 + 2, steer: clamp(err * (boxed ? 3.2 : 2.5), -1, 1), pitchUp: pe > 0.14, pitchDown: pe < -0.14 };
   }
 
+  CAMP.drive = drive;
   // ---- squad manager: only a couple press the attack at once; the rest hold a wide ring and take their turn
   let squadT = 0;
   function squad() {
@@ -378,6 +379,7 @@
     const fp = f && foePos(f), fv = f && foeVel(f), d = f ? p.distanceTo(fp) : 1e9;
     if (F.mode === 'route') { const R = F.route, q = R.near(p.x, p.z, F.s); F.s = q.s; const L = R.at(Math.min(R.len, q.s + 90)); hd = Math.atan2(L.x - p.x, L.z - p.z); wantY = (L.y !== undefined ? L.y : getTerrainHeight(p.x, p.z)) + (F.alt || 60); jet = F.jet || 0; if (q.s > R.len - 60 && F.onEnd) { const e = F.onEnd; F.onEnd = null; e(r); } }
     else if (F.mode === 'patrol') { const a = Math.atan2(p.x - F.x, p.z - F.z) + 0.5; hd = Math.atan2(F.x + Math.sin(a) * F.r - p.x, F.z + Math.cos(a) * F.r - p.z); wantY = F.y; if (F.wake && d < F.wake) F.mode = 'attack'; }
+    else if (F.mode === 'land') { if (f) hd = Math.atan2(fp.x - p.x, fp.z - p.z); }
     else if (f) {
       const ps = f.state || null, behind = ps && f === player ? wrapAngle(Math.atan2(p.x - fp.x, p.z - fp.z) - ps.yaw) : 9, chased = ps && d < 190 && Math.abs(behind) < 0.4 && Math.abs(wrapAngle(s.yaw - ps.yaw)) < 1.3;
       if (F.mode === 'break') { hd = F.a; wantY = F.y; jet = 0.9; if (F.t <= 0) F.mode = 'attack'; }
@@ -386,7 +388,7 @@
       if (d > 700 && ai.leashAir) { F.far = (F.far || 0) + DT; if (F.far > 4) { F.far = 0; const a = player.state.yaw + (rnd() - 0.5) * 1.6; p.set(player.state.pos.x + Math.sin(a) * 420, player.state.pos.y + 60, player.state.pos.z + Math.cos(a) * 420); s.yaw = a + Math.PI; } }
     }
     // never into the ground: look ahead along the heading and climb early
-    let floor = -1e9; for (const k of [0, 70, 160, 280]) floor = Math.max(floor, getTerrainHeight(p.x + Math.sin(s.yaw) * k, p.z + Math.cos(s.yaw) * k)); if (CAMP.airFloor) floor = Math.max(floor, CAMP.airFloor); wantY = Math.max(wantY, floor + (F.min || 26));
+    let floor = -1e9; for (const k of [0, 70, 160, 280]) floor = Math.max(floor, getTerrainHeight(p.x + Math.sin(s.yaw) * k, p.z + Math.cos(s.yaw) * k)); if (CAMP.airFloor) floor = Math.max(floor, CAMP.airFloor); wantY = F.mode === 'land' ? getTerrainHeight(p.x, p.z) - 4 : Math.max(wantY, floor + (F.min || 26));
     const dy = wantY - p.y, err = wrapAngle(hd - s.yaw); g.assist = dy > 0 ? Math.min(30, 7 + dy * 0.6) : 0; r.glideScale = (ai.airK || 1.05) * (d > 260 ? 1.15 : 1); r.glideTurn = ai.airTurn || 1.25;
     stepJets(r, r.jets ? jet : 0); if (!ai.mute && f) shoot(r, f, { range: 230, burst: 52, free: 1, cycle: 150 }); else stepGun(r, [false, false], true);
     r.gas = false; groundRefY = -1e9; stepRider(r, { gas: false, brake: false, steer: clamp(err * 1.7, -1, 1), analog: true, glideTilt: dy < -14 ? clamp(-dy / 70, 0, 0.8) : 0 });

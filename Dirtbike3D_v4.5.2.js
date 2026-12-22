@@ -938,9 +938,14 @@ function advanceSky(seconds) {
 // ---- 5a. Noise ------------------------------------------------------------
 
 // Smooth value noise for organic, non-repeating terrain
+// The same few hundred corners are asked for thousands of times a second (every rider, every step), so the answers are kept in a small table
+const HASH = { n: 16383, x: new Float64Array(16384).fill(NaN), z: new Float64Array(16384), v: new Float64Array(16384) };
 function hash2D(ix, iz) {
+  const k = (Math.imul(ix * 10, 73856093) ^ Math.imul(iz * 10, 19349663)) >>> 9 & HASH.n;
+  if (HASH.x[k] === ix && HASH.z[k] === iz) return HASH.v[k];
   const n = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453123;
-  return n - Math.floor(n);
+  HASH.x[k] = ix; HASH.z[k] = iz;
+  return (HASH.v[k] = n - Math.floor(n));
 }
 
 function smoothNoise(x, z) {
@@ -1029,6 +1034,33 @@ const BIG_HILLS = {
 };
 
 const mix1 = (a, b, t) => a + (b - a) * t;
+const SCATTER = new Map(), BUTTES = new Map();
+function scatterPeaks(ci, cj) {
+  const cfg = BIG_HILLS, cell = cfg.scatterCell, out = [];
+  for (let j = cj - 1; j <= cj + 1; j++) {
+    for (let i = ci - 1; i <= ci + 1; i++) {
+      if (hash2D(i * 3.7 + 11, j * 5.3 + 2) > 0.55) continue;
+      const px = (i + 0.15 + 0.7 * hash2D(i + 31, j + 7)) * cell;
+      const pz = (j + 0.15 + 0.7 * hash2D(i + 5, j + 91)) * cell;
+      if (pz < 4000) continue;
+      const Dc = Math.min(1, Math.max(0, (pz - cfg.gentleUntilZ) / (cfg.fullDifficultyZ - cfg.gentleUntilZ)));
+      const hh = (0.35 + 0.65 * hash2D(i + 77, j + 13)) * (200 + 1700 * Dc * Dc);
+      out.push([px, pz, hh, hh * 7, i * 1.3 + j * 0.7]);
+    }
+  }
+  return out;
+}
+function buttes(ci, cj) {
+  const cfg = BIG_HILLS, cell = cfg.butteCell, out = [];
+  for (let j = cj - 1; j <= cj + 1; j++) {
+    for (let k = ci - 1; k <= ci + 1; k++) {
+      if (hash2D(k * 2.9 + 5, j * 4.1 + 13) > 0.42) continue;
+      const rad = cell * (0.22 + 0.2 * hash2D(k + 19, j + 53));
+      out.push({ x: (k + 0.2 + 0.6 * hash2D(k + 3, j + 71)) * cell, z: (j + 0.2 + 0.6 * hash2D(k + 47, j + 9)) * cell, rad, wide: rad * (1 + 0.8 * hash2D(k + 2, j + 8)), k, j, h: cfg.butteHeight * (0.5 + hash2D(k + 61, j + 29)) });
+    }
+  }
+  return out;
+}
 function bigHillsHeight(x, z) {
   const distFromStart = Math.hypot(x, z);
   const spawnBlend = Math.min(1, Math.max(0, (distFromStart - 18) / 45));
@@ -1069,17 +1101,9 @@ function bigHillsHeight(x, z) {
   if (z > 2500) {           // scattered mid-size peaks that keep the world interesting in every direction
     const cell = cfg.scatterCell;
     const ci = Math.floor(x / cell), cj = Math.floor(z / cell);
-    for (let j = cj - 1; j <= cj + 1; j++) {
-      for (let i = ci - 1; i <= ci + 1; i++) {
-        if (hash2D(i * 3.7 + 11, j * 5.3 + 2) > 0.55) continue;
-        const px = (i + 0.15 + 0.7 * hash2D(i + 31, j + 7)) * cell;
-        const pz = (j + 0.15 + 0.7 * hash2D(i + 5, j + 91)) * cell;
-        if (pz < 4000) continue;
-        const Dc = Math.min(1, Math.max(0, (pz - cfg.gentleUntilZ) / (cfg.fullDifficultyZ - cfg.gentleUntilZ)));
-        const hh = (0.35 + 0.65 * hash2D(i + 77, j + 13)) * (200 + 1700 * Dc * Dc);
-        addPeak(px, pz, hh, hh * 7, i * 1.3 + j * 0.7);
-      }
-    }
+    let near = SCATTER.get(ci * 4096 + cj);          // the peaks of these nine cells, worked out once
+    if (!near) SCATTER.set(ci * 4096 + cj, near = scatterPeaks(ci, cj));
+    for (const p of near) addPeak(p[0], p[1], p[2], p[3], p[4]);
   }
   // Big structure on the mountains (nothing small: no dips every few feet, so you can ride fast):
   //  - terraces: broad smooth benches with tall cliff faces between them; the cliff fades out in places along
@@ -1098,16 +1122,14 @@ function bigHillsHeight(x, z) {
     // buttresses
     const cell = cfg.butteCell;
     const ci = Math.floor(wx / cell), cj = Math.floor(wz / cell);
-    for (let j = cj - 1; j <= cj + 1; j++) {
-      for (let k = ci - 1; k <= ci + 1; k++) {
-        if (hash2D(k * 2.9 + 5, j * 4.1 + 13) > 0.42) continue;
-        const bx = (k + 0.2 + 0.6 * hash2D(k + 3, j + 71)) * cell, bz = (j + 0.2 + 0.6 * hash2D(k + 47, j + 9)) * cell;
-        const rad = cell * (0.22 + 0.2 * hash2D(k + 19, j + 53));
-        const ex = (wx - bx) / (rad * (1 + 0.8 * hash2D(k + 2, j + 8))), ez = (wz - bz) / rad;   // stretched into a fin
-        const u = Math.sqrt(ex * ex + ez * ez) * (0.65 + 0.7 * smoothNoise(wx / (rad * 0.6) + k * 7.1, wz / (rad * 0.6) + j * 3.3));   // ragged outline
-        if (u >= 1) continue;
-        base += cfg.butteHeight * (0.5 + hash2D(k + 61, j + 29)) * smoothstep01((1 - u) / 0.25) * mw;
-      }
+    let near = BUTTES.get(ci * 4096 + cj);
+    if (!near) BUTTES.set(ci * 4096 + cj, near = buttes(ci, cj));
+    for (const b of near) {
+      const ex = (wx - b.x) / b.wide, ez = (wz - b.z) / b.rad, d = Math.sqrt(ex * ex + ez * ez);   // stretched into a fin
+      if (d * 0.65 >= 1) continue;
+      const u = d * (0.65 + 0.7 * smoothNoise(wx / (b.rad * 0.6) + b.k * 7.1, wz / (b.rad * 0.6) + b.j * 3.3));   // ragged outline
+      if (u >= 1) continue;
+      base += b.h * smoothstep01((1 - u) / 0.25) * mw;
     }
   }
   return base * spawnBlend;
@@ -1321,6 +1343,7 @@ function giantSurface(x, z, refY) {
 }
 function bigHillsWithWarehouse(x, z) {
   const h = bigHillsHeight(x, z);
+  if (z > 30000) return h;                       // no tree, warehouse or dirt road out here
   { const d = Math.hypot(x - GT.cx, z - GT.cz); if (d < GT.padFlat + GT.padBlend) { const t = smoothstep01((d - GT.padFlat) / GT.padBlend); return GT.y0 + (h - GT.y0) * t; } }
   for (const W of WAREHOUSES) {
     const d = warehouseEdgeDist(x, z, W);
