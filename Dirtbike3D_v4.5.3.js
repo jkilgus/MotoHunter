@@ -1,4 +1,4 @@
-// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.5.0.js | Version 4.5.0 | Built 2026-12-06 11:15 EST (America/New_York) | Author: James Bjarne Kilgus
+// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.5.3.js | Version 4.5.3 | Built 2026-12-23 10:38 EST (America/New_York) | Author: James Bjarne Kilgus
 /* ============================================================================
    3D DIRTBIKE HILLS
 
@@ -35,6 +35,9 @@
        { gas, brake, steer (-1..1, + = left), pitchUp, pitchDown }
      The keyboard produces those controls for the player, the AI code produces
      them for computer riders. (Remote players could do the same later.)
+
+   THE STORY CAMPAIGN lives in its own files (campaign/*.js, loaded after this one). This file only calls into it
+   through the CAMP object below: every hook is optional, so the game still runs if those files are missing.
    ========================================================================== */
 
 
@@ -55,18 +58,19 @@ const TOP_GEAR = 6;
 
 // The two bikes. Everything that differs between them lives here: power, gearbox, suspension travel, wheel size and engine sound.
 // (powerScale multiplies the power slider; travelScale scales how far the suspension can compress while keeping the same
-// force at full compression, so it is shorter and stiffer, not just bottoming out; sound.sub = the second, deeper pulse.)
+// force at full compression, so it is shorter and stiffer, not just bottoming out; sound.sub = the second, deeper pulse;
+// grunt = extra torque at low and middle revs, gone by the redline: it pulls harder up hills without a higher top speed.)
 const BIKES = {
   b125: {
     id: 'b125', name: '125cc 2-Stroke',
-    powerScale: 1, gears: 6, gearMph: [0, 22, 34, 47, 60, 74, 88],
+    powerScale: 1, grunt: 0.12, gears: 6, gearMph: [0, 22, 34, 47, 60, 74, 88],
     wheelRadius: 0.55, restLength: 0.65, travelScale: 1, tachMax: 9,
     susp: { travel: 0.55, front: { share: 0.46, lr0: 1.0, lr1: 1.0, sag: 0.30, zc: 0.45, zr: 2.2, qc: 0.5, qr: 4 }, rear: { share: 0.54, lr0: 3.1, lr1: 2.5, sag: 0.33, zc: 0.45, zr: 2.2, qc: 0.5, qr: 4 } },       // tachMax: the dial's top number (thousands of rpm)
     sound: { sub: 1, pitch: 1, bright: 1, lowCut: 20, level: 1 }, light: { spot: 0xfff0d8, lens: 0xfff2cc, beam: [1.0, 0.93, 0.78] },     // two pulses per cycle, deep
   },
   b80: {
     id: 'b80', name: '80cc 4-Stroke',
-    powerScale: 0.32, gears: 3, gearMph: [0, 24, 50, 88],
+    powerScale: 0.32, grunt: 0.6, gears: 3, gearMph: [0, 24, 50, 88],
     wheelRadius: 0.49, restLength: 0.372, travelScale: 0.5, tachMax: 7,
     susp: { travel: 0.30, front: { share: 0.46, lr0: 1.0, lr1: 1.0, sag: 0.30, zc: 0.45, zr: 2.2, qc: 0.5, qr: 4 }, rear: { share: 0.54, lr0: 3.0, lr1: 2.5, sag: 0.33, zc: 0.45, zr: 2.2, qc: 0.5, qr: 4 } },   // the limiter is at 7,000           // wheels about 3 inches smaller, half the suspension travel
     sound: { sub: 0, pitch: 1.35, bright: 1.25, lowCut: 140, level: 0.8 }, light: { spot: 0xffd23a, lens: 0xffc82a, beam: [1.0, 0.8, 0.25] },   // a clearly yellow lamp   // a single pulse, higher and thinner
@@ -75,13 +79,16 @@ const BIKES = {
 const BIKE_LIST = [BIKES.b125, BIKES.b80];
 const AUTO_UPSHIFT_RPM = 8000;      // just past the power peak (about 7,850 rpm)
 const AUTO_DOWNSHIFT_RPM = 3400;
+const CLUTCH_RPM = 4200;            // flat out from low speed the clutch slips and holds the engine about here, where it pulls hard
 const AUTO_SHIFT_COOLDOWN = 18;    // physics steps
 const MANUAL_SHIFT_COOLDOWN = 45;  // physics steps
 
 // --- Physics
+// Hooks filled in by campaign/*.js (see campaign/engine.js for what each one does)
+const CAMP = { obstacles: [], obsVersion: 0 };
 const BOT = { on: false, controls: null, god: false, auto: null, log: [] };
 function botEvent(type, msg) { if (!BOT.on) return; BOT.log.push({ t: Math.round(simTime * 100) / 100, type, msg }); if (BOT.log.length > 3000) BOT.log.shift(); }   // the bot's event log (does nothing in normal play)   // the test interface, see the BOT INTERFACE section near the end
-const GAME_VERSION = '4.5.0';        // shown on the title screen (see the version rule at the top of this file)
+const GAME_VERSION = '4.5.3';        // shown on the title screen (see the version rule at the top of this file)
 const GRAVITY = 0.34;
 const BIKE_MASS = 2.5;             // heavier = engine/brake/drag forces change speed more slowly (more momentum feel)
 const DRIVE_FORCE = 0.22;          // wheel push per step in top gear at peak torque (shorter gears multiply it)
@@ -890,6 +897,7 @@ function applySky() {
     dirLight.intensity = MOON.intensity * smoothStepJS(-3.5, -8, e);
   }
   hemiLight.color.copy(k.hemiSky); hemiLight.groundColor.copy(k.hemiGround); hemiLight.intensity = k.hemiIntensity;
+  if (CAMP.hemi) CAMP.hemi(hemiLight);                     // light bounced off snow or red rock, not off grass
 
   // Cloud shadows: where the ray from a ground point toward the sun meets the cloud layer (per unit of height)
   const sd = skyDirection(Math.max(e, 15), az);
@@ -906,7 +914,8 @@ function setDayTime(t) {
 // Called once per drawn frame (not while paused)
 function advanceSky(seconds) {
   sky.clock += seconds;
-  if (sky.cycle) {
+  if (CAMP.sky && CAMP.sky(seconds)) { /* a story mission sets its own light */ }
+  else if (sky.cycle) {
     const frozen = game.mission && game.mission.m.clan && sky.dayT >= 15 / 24 && sky.dayT < 18 / 24;   // mission 1: the sun stops just before it sets, so the Commander can still be chased in the air
     sky.dayT = (sky.dayT + seconds / (sky.dayMinutes * 60)) % 1;
     if (frozen && sky.dayT > 17.75 / 24) sky.dayT = 17.75 / 24;
@@ -931,9 +940,14 @@ function advanceSky(seconds) {
 // ---- 5a. Noise ------------------------------------------------------------
 
 // Smooth value noise for organic, non-repeating terrain
+// The same few hundred corners are asked for thousands of times a second (every rider, every step), so the answers are kept in a small table
+const HASH = { n: 16383, x: new Float64Array(16384).fill(NaN), z: new Float64Array(16384), v: new Float64Array(16384) };
 function hash2D(ix, iz) {
+  const k = (Math.imul(ix * 10, 73856093) ^ Math.imul(iz * 10, 19349663)) >>> 9 & HASH.n;
+  if (HASH.x[k] === ix && HASH.z[k] === iz) return HASH.v[k];
   const n = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453123;
-  return n - Math.floor(n);
+  HASH.x[k] = ix; HASH.z[k] = iz;
+  return (HASH.v[k] = n - Math.floor(n));
 }
 
 function smoothNoise(x, z) {
@@ -1022,6 +1036,33 @@ const BIG_HILLS = {
 };
 
 const mix1 = (a, b, t) => a + (b - a) * t;
+const SCATTER = new Map(), BUTTES = new Map();
+function scatterPeaks(ci, cj) {
+  const cfg = BIG_HILLS, cell = cfg.scatterCell, out = [];
+  for (let j = cj - 1; j <= cj + 1; j++) {
+    for (let i = ci - 1; i <= ci + 1; i++) {
+      if (hash2D(i * 3.7 + 11, j * 5.3 + 2) > 0.55) continue;
+      const px = (i + 0.15 + 0.7 * hash2D(i + 31, j + 7)) * cell;
+      const pz = (j + 0.15 + 0.7 * hash2D(i + 5, j + 91)) * cell;
+      if (pz < 4000) continue;
+      const Dc = Math.min(1, Math.max(0, (pz - cfg.gentleUntilZ) / (cfg.fullDifficultyZ - cfg.gentleUntilZ)));
+      const hh = (0.35 + 0.65 * hash2D(i + 77, j + 13)) * (200 + 1700 * Dc * Dc);
+      out.push([px, pz, hh, hh * 7, i * 1.3 + j * 0.7]);
+    }
+  }
+  return out;
+}
+function buttes(ci, cj) {
+  const cfg = BIG_HILLS, cell = cfg.butteCell, out = [];
+  for (let j = cj - 1; j <= cj + 1; j++) {
+    for (let k = ci - 1; k <= ci + 1; k++) {
+      if (hash2D(k * 2.9 + 5, j * 4.1 + 13) > 0.42) continue;
+      const rad = cell * (0.22 + 0.2 * hash2D(k + 19, j + 53));
+      out.push({ x: (k + 0.2 + 0.6 * hash2D(k + 3, j + 71)) * cell, z: (j + 0.2 + 0.6 * hash2D(k + 47, j + 9)) * cell, rad, wide: rad * (1 + 0.8 * hash2D(k + 2, j + 8)), k, j, h: cfg.butteHeight * (0.5 + hash2D(k + 61, j + 29)) });
+    }
+  }
+  return out;
+}
 function bigHillsHeight(x, z) {
   const distFromStart = Math.hypot(x, z);
   const spawnBlend = Math.min(1, Math.max(0, (distFromStart - 18) / 45));
@@ -1062,17 +1103,9 @@ function bigHillsHeight(x, z) {
   if (z > 2500) {           // scattered mid-size peaks that keep the world interesting in every direction
     const cell = cfg.scatterCell;
     const ci = Math.floor(x / cell), cj = Math.floor(z / cell);
-    for (let j = cj - 1; j <= cj + 1; j++) {
-      for (let i = ci - 1; i <= ci + 1; i++) {
-        if (hash2D(i * 3.7 + 11, j * 5.3 + 2) > 0.55) continue;
-        const px = (i + 0.15 + 0.7 * hash2D(i + 31, j + 7)) * cell;
-        const pz = (j + 0.15 + 0.7 * hash2D(i + 5, j + 91)) * cell;
-        if (pz < 4000) continue;
-        const Dc = Math.min(1, Math.max(0, (pz - cfg.gentleUntilZ) / (cfg.fullDifficultyZ - cfg.gentleUntilZ)));
-        const hh = (0.35 + 0.65 * hash2D(i + 77, j + 13)) * (200 + 1700 * Dc * Dc);
-        addPeak(px, pz, hh, hh * 7, i * 1.3 + j * 0.7);
-      }
-    }
+    let near = SCATTER.get(ci * 4096 + cj);          // the peaks of these nine cells, worked out once
+    if (!near) SCATTER.set(ci * 4096 + cj, near = scatterPeaks(ci, cj));
+    for (const p of near) addPeak(p[0], p[1], p[2], p[3], p[4]);
   }
   // Big structure on the mountains (nothing small: no dips every few feet, so you can ride fast):
   //  - terraces: broad smooth benches with tall cliff faces between them; the cliff fades out in places along
@@ -1091,16 +1124,14 @@ function bigHillsHeight(x, z) {
     // buttresses
     const cell = cfg.butteCell;
     const ci = Math.floor(wx / cell), cj = Math.floor(wz / cell);
-    for (let j = cj - 1; j <= cj + 1; j++) {
-      for (let k = ci - 1; k <= ci + 1; k++) {
-        if (hash2D(k * 2.9 + 5, j * 4.1 + 13) > 0.42) continue;
-        const bx = (k + 0.2 + 0.6 * hash2D(k + 3, j + 71)) * cell, bz = (j + 0.2 + 0.6 * hash2D(k + 47, j + 9)) * cell;
-        const rad = cell * (0.22 + 0.2 * hash2D(k + 19, j + 53));
-        const ex = (wx - bx) / (rad * (1 + 0.8 * hash2D(k + 2, j + 8))), ez = (wz - bz) / rad;   // stretched into a fin
-        const u = Math.sqrt(ex * ex + ez * ez) * (0.65 + 0.7 * smoothNoise(wx / (rad * 0.6) + k * 7.1, wz / (rad * 0.6) + j * 3.3));   // ragged outline
-        if (u >= 1) continue;
-        base += cfg.butteHeight * (0.5 + hash2D(k + 61, j + 29)) * smoothstep01((1 - u) / 0.25) * mw;
-      }
+    let near = BUTTES.get(ci * 4096 + cj);
+    if (!near) BUTTES.set(ci * 4096 + cj, near = buttes(ci, cj));
+    for (const b of near) {
+      const ex = (wx - b.x) / b.wide, ez = (wz - b.z) / b.rad, d = Math.sqrt(ex * ex + ez * ez);   // stretched into a fin
+      if (d * 0.65 >= 1) continue;
+      const u = d * (0.65 + 0.7 * smoothNoise(wx / (b.rad * 0.6) + b.k * 7.1, wz / (b.rad * 0.6) + b.j * 3.3));   // ragged outline
+      if (u >= 1) continue;
+      base += b.h * smoothstep01((1 - u) / 0.25) * mw;
     }
   }
   return base * spawnBlend;
@@ -1314,6 +1345,7 @@ function giantSurface(x, z, refY) {
 }
 function bigHillsWithWarehouse(x, z) {
   const h = bigHillsHeight(x, z);
+  if (z > 30000) return h;                       // no tree, warehouse or dirt road out here
   { const d = Math.hypot(x - GT.cx, z - GT.cz); if (d < GT.padFlat + GT.padBlend) { const t = smoothstep01((d - GT.padFlat) / GT.padBlend); return GT.y0 + (h - GT.y0) * t; } }
   for (const W of WAREHOUSES) {
     const d = warehouseEdgeDist(x, z, W);
@@ -1372,6 +1404,7 @@ let groundRefY = -1e9;
 function getTerrainHeight(x, z) {
   const h = currentLevel.height(x, z);
   if (groundRefY > -1e8 && WAREHOUSE.active) { const w = warehouseSurface(x, z, groundRefY); if (w > h) return w; const t = giantSurface(x, z, groundRefY); if (t > h) return t; }
+  if (groundRefY > -1e8 && CAMP.surfaceY) { const c = CAMP.surfaceY(x, z, groundRefY); if (c > h) return c; }      // decks, bridges and roofs you can ride on
   return h;
 }
 
@@ -1391,6 +1424,7 @@ function getTrailValue(x, z) {
 }
 
 function getSurfaceGrip(x, z) {
+  if (CAMP.grip) { const g = CAMP.grip(x, z); if (g) return g; }                 // ice, oil, wet rock... (campaign maps)
   if (getTrailValue(x, z) < TRAIL_THRESHOLD) {
     return { staticMu: 0.95, kineticMu: 0.62, slick: false }; // Packed dirt trail (higher bite)
   }
@@ -1431,6 +1465,7 @@ function getTerrainColor(height, x, z, trailScale = 1, palette = currentLevel.pa
       if (k > 0) { tempColor.lerp(ROAD_COLOR, 0.9 * k); { const m = 0.92 + 0.16 * hash2D(Math.floor(x * 0.4), Math.floor(z * 0.4)); tempColor.r *= m; tempColor.g *= m; tempColor.b *= m; } }
     }
   }
+  if (p.paint) p.paint(height, x, z, trailScale);          // a map's own touches (tarmac, quarry benches, snow ruts)
   return tempColor;
 }
 
@@ -2029,9 +2064,10 @@ function createDebrisLayer(cfg) {
     const pz = (wj + 0.1 + debrisHash(wi, wj, 2) * 0.8) * cfg.cell;
     if (WAREHOUSE.active && Math.min(warehouseEdgeDist(px, pz, WAREHOUSE), warehouseEdgeDist(px, pz, WAREHOUSE2)) < WAREHOUSE.padFlat - 1) { hide(tufts, slot); hide(rocks, slot); return; }
     if (WAREHOUSE.active && roadQuery(px, pz) && ROADQ.d < ROAD.halfW + 4) { hide(tufts, slot); hide(rocks, slot); return; }
+    if (CAMP.bare && CAMP.bare(px, pz)) { hide(tufts, slot); hide(rocks, slot); return; }
     const h = getDrawnTerrainHeight(px, pz);
     const onTrail = getTrailValue(px, pz) < TRAIL_THRESHOLD * 1.75;
-    const grassy = h > 185 ? 0 : h > 85 ? Math.max(0, 1 - (h - 85) / 80) : 1;     // grass thins out on rock and snow
+    const grassy = currentLevel.noGrass ? 0 : h > 185 ? 0 : h > 85 ? Math.max(0, 1 - (h - 85) / 80) : 1;     // grass thins out on rock and snow
     const hay = getHayPatch(px, pz);
 
     // --- grass tuft (golden inside hay patches)
@@ -2228,7 +2264,30 @@ const GLIDER = {
   windX: 0.8, windZ: 0.6,   // the breeze blows toward this direction; slopes facing into it push the glider up
   windSpeed: 18,
   crashImpact: 48,          // hitting the ground faster than this (into the surface) wrecks you
+  // Second stage: hold the jet key and the wing tips fold back into a dart. It flies faster but lifts less and turns wider
+  sweepTrim: 0.5, sweepRatio: 7.5, sweepTurn: 0.6, sweepTop: 70,   // extra trim speed (share), glide ratio, turn rate left, extra top speed
 };
+// Fuse's jet boosters: a pair of model-plane turbines strapped to the seat rails. They burn hot, so they need to breathe now and then.
+const JET = {
+  thrust: 21,               // world units / s^2 along the flight path, both engines lit
+  spool: 0.035,             // how quickly they light and die (per step)
+  heatUp: 1 / 7, heatDown: 1 / 3.5,        // seconds of full burn to overheat, and to cool from red hot
+  flameout: 2.6,            // seconds they refuse to light after overheating
+  groundShare: 0.8, groundTop: 165,        // on the ground: share of the thrust, and the speed where the push is all gone
+};
+function stepJets(rider, want) {
+  const g = rider.glider;
+  if (!rider.jet) rider.jet = { heat: 0, fire: 0, out: 0, power: 1 };
+  const j = rider.jet, ok = !!rider.jets && !rider.state.crashed && !rider.bail;
+  if (j.out > 0) { j.out -= FIXED_STEP; want = 0; }
+  if (!ok) want = 0;
+  j.fire += (clamp(want, 0, 1) - j.fire) * gainPerStep(want > j.fire ? JET.spool : JET.spool * 2);
+  if (j.fire < 0.003) j.fire = 0;
+  j.heat = clamp(j.heat + (want > 0.05 ? want * JET.heatUp * (j.cool || 1) : -JET.heatDown) * FIXED_STEP, 0, 1);
+  if (j.heat >= 1 && want > 0) { j.out = JET.flameout; if (CAMP.onFlameout) CAMP.onFlameout(rider); }
+  g.sweep = (g.sweep || 0) + ((g.on && (rider === player ? rider.sweepKey : want > 0.05) ? 1 : 0) - (g.sweep || 0)) * gainPerStep(0.045);
+  if (g.sweep < 0.002) g.sweep = 0;
+}
 
 let viewMode = 0;   // 0 chase, 1 first person (crosshair only), 2 first person with bike (see the first-person section)
 const ARM_FP_EXTEND = 1.6;   // how much farther back (world units) the first-person upper arm runs past the shoulder
@@ -2727,18 +2786,35 @@ function buildBike(palette) {
   const glider = new THREE.Group();
   glider.position.set(0, 1.1, 0.75);      // origin = where the rider grips the control bar; the wing is drawn at 2.8x (see updateGliderVisuals)
   glider.visible = false;
-  const wingRed = new THREE.MeshStandardMaterial({ color: 0xd62839, roughness: 0.7, side: THREE.DoubleSide });
-  const wingWhite = new THREE.MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.7, side: THREE.DoubleSide });
-  const wingTri = (a, b, c, mat) => {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([...a, ...b, ...c]), 3));
-    g.computeVertexNormals();
-    return new THREE.Mesh(g, mat);
-  };
   const W = (x, y, z) => [x, y, z - 0.55];   // wing points, relative to the grip
-  glider.add(wingTri(W(0, 0.7, 1.6), W(-2.8, 0.15, -1.4), W(0, 0.45, -0.9), wingRed));
-  glider.add(wingTri(W(0, 0.7, 1.6), W(0, 0.45, -0.9), W(2.8, 0.15, -1.4), wingRed));
-  glider.add(wingTri(W(0, 0.72, 1.5), W(-0.3, 0.5, -0.8), W(0.3, 0.5, -0.8), wingWhite));
+  // Each half of the wing is cut from cloth panels between battens. The tips fold back into a dart for the second stage (see setWingSweep)
+  const wingCols = (palette.wing || [0xd62839, 0xf4f1e8, 0xd62839]).map(c => new THREE.Color(c)), WING_N = 7;
+  const wingMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, side: THREE.DoubleSide, flatShading: true });
+  const wingGeo = new THREE.BufferGeometry(), wingPos = new Float32Array(WING_N * 2 * 6 * 3), wingCol = new Float32Array(WING_N * 2 * 6 * 3);
+  for (let h = 0, o = 0; h < 2; h++) for (let i = 0; i < WING_N; i++) {
+    const c = wingCols[i === 2 || i === 3 ? 1 : i > 4 ? 2 % wingCols.length : 0];
+    for (let k = 0; k < 6; k++, o += 3) { const m = i % 2 ? 0.93 : 1; wingCol[o] = c.r * m; wingCol[o + 1] = c.g * m; wingCol[o + 2] = c.b * m; }
+  }
+  wingGeo.setAttribute('position', new THREE.BufferAttribute(wingPos, 3)); wingGeo.setAttribute('color', new THREE.BufferAttribute(wingCol, 3));
+  const wingMesh = new THREE.Mesh(wingGeo, wingMat); wingMesh.castShadow = true; wingMesh.frustumCulled = false; glider.add(wingMesh);
+  const spars = [-1, 1].map(sd => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.01, 1, 6), matMetal); m.userData.sd = sd; glider.add(m); return m; });
+  const keel = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 2.6, 6), matMetal); keel.rotation.x = Math.PI / 2 - 0.09; keel.position.set(0, 0.56, -0.25); glider.add(keel);
+  let wingAt = -1;
+  const setWingSweep = k => {
+    if (Math.abs(k - wingAt) < 0.004) return; wingAt = k;
+    const nose = W(0, 0.7, 1.6), tail = W(0, 0.45, -0.95 - 0.25 * k), tip = W(2.8 - 1.35 * k, 0.15 + 0.12 * k, -1.4 - 1.0 * k);
+    const L = t => [tip[0] * t, nose[1] + (tip[1] - nose[1]) * t + 0.06 * Math.sin(t * Math.PI), nose[2] + (tip[2] - nose[2]) * t];
+    const T = (t, sag) => [tip[0] * t, tail[1] + (tip[1] - tail[1]) * t + 0.05 * Math.sin(t * Math.PI), tail[2] + (tip[2] - tail[2]) * t + sag * 0.32 * Math.sin(t * Math.PI) * (1 - k * 0.6)];
+    let o = 0; const put = (p, sd) => { wingPos[o++] = p[0] * sd; wingPos[o++] = p[1]; wingPos[o++] = p[2]; };
+    for (const sd of [-1, 1]) for (let i = 0; i < WING_N; i++) {
+      const t0 = i / WING_N, t1 = (i + 1) / WING_N, a0 = L(t0), a1 = L(t1), b0 = T(t0, 1), b1 = T(t1, 1);
+      if (sd > 0) { put(a0, sd); put(b0, sd); put(a1, sd); put(a1, sd); put(b0, sd); put(b1, sd); } else { put(a0, sd); put(a1, sd); put(b0, sd); put(a1, sd); put(b1, sd); put(b0, sd); }
+    }
+    wingGeo.attributes.position.needsUpdate = true; wingGeo.computeVertexNormals();
+    const d = new THREE.Vector3(tip[0], tip[1] - nose[1], tip[2] - nose[2]), len = d.length();
+    spars.forEach(m => { const sd = m.userData.sd; m.position.set(sd * tip[0] / 2, (nose[1] + tip[1]) / 2, (nose[2] + tip[2]) / 2); m.scale.set(1, len, 1); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(d.x * sd, d.y, d.z).normalize()); });
+  };
+  setWingSweep(0);
   const strut = (a, b) => {
     const dir = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     const len = dir.length();
@@ -2794,7 +2870,7 @@ function buildBike(palette) {
   beam.renderOrder = 5;
   lamp.add(beam);
 
-  return { group, chassis, frontWheel, rearWheel, frontFork, handlebar, rider, arms, patch: patchMesh, jerseyMat: matJersey, pantsMat: matPants, helmetMat: matHelmet, visorMat: matVisor, bodyMat: matBody, swingArms, exhaustTip, gunParts, flashes, flashMats, glider,
+  return { group, chassis, setWingSweep, frontWheel, rearWheel, frontFork, handlebar, rider, arms, patch: patchMesh, jerseyMat: matJersey, pantsMat: matPants, helmetMat: matHelmet, visorMat: matVisor, bodyMat: matBody, swingArms, exhaustTip, gunParts, flashes, flashMats, glider,
            lights: { lamp, lens: lensMat, tail: tailMat, beam: beamMat } };
 }
 
@@ -2828,9 +2904,9 @@ function disposeBikeModel(model) {
    ========================================================================== */
 
 // Engine torque, as a fraction of peak torque, at every rpm. Strong low down, flat and
-// healthy through the midrange (peak at 5,500) and tapering toward the redline.
+// healthy through the midrange (peak around 5,000) and tapering toward the redline.
 const TORQUE_CURVE = [
-  [1500, 0.66], [2500, 0.78], [3500, 0.90], [4500, 0.98], [5500, 1.00],
+  [1500, 0.76], [2500, 0.88], [3500, 0.97], [4500, 1.00], [5500, 1.00],
   [6500, 0.99], [7500, 0.94], [8000, 0.89], [8500, 0.81], [9000, 0.70],
 ];
 
@@ -2851,6 +2927,15 @@ function getEngineTorqueFactor(rpm) {
   const t = (rpm - x0) / h;
   const t2 = t * t, t3 = t2 * t;
   return (2 * t3 - 3 * t2 + 1) * y0 + (t3 - 2 * t2 + t) * h * m0 + (-2 * t3 + 3 * t2) * y1 + (t3 - t2) * h * m1;
+}
+
+// Push at the rear wheel in a gear: torque x gearing x the power slider. A shorter gear (lower top speed) multiplies it, like a real gearbox
+function getWheelDrive(bike, setup, gear, rpm) {
+  const grunt = 1 + (bike.grunt || 0) * (1 - smoothstep01((rpm - 4500) / (REDLINE_RPM - 4500)));
+  return DRIVE_FORCE * getEngineTorqueFactor(rpm) * grunt * setup.power * bike.powerScale * setup.gearRatio * (bike.gearMph[bike.gears] / bike.gearMph[gear]) / BIKE_MASS;
+}
+function getGearRpm(bike, setup, gear, mph) {
+  return IDLE_RPM + mph / (bike.gearMph[gear] / setup.gearRatio) * (REDLINE_RPM - IDLE_RPM);
 }
 
 // Power is torque x rpm. It peaks later than torque does (around 8,000 rpm with this curve).
@@ -3440,6 +3525,7 @@ const RIDE_LIST = [6, 2, 1, 0, 4, 5, 3];        // title, menus, free ride and o
 const fileMusic = { hush: false, hushLevel: 1, busWas: -1, cur: null, old: [], idx: -1, failed: false, ride: 0, started: false, nowEl: null, paused: false, override: null, lastScripted: -1 };
 function scriptedTrack() {                      // the tune the story wants right now (mission 1 only), or null for the general playlist
   const ms = game.mission;
+  if (CAMP.track) { const t = CAMP.track(); if (t !== undefined) return t; }
   if (game.quit || !(ms && ms.m.clan)) return null;
   if (ms.done) return 1;                                                         // won
   const W = WAREHOUSE, boss = aiRiders.find(r => r.ai && r.ai.boss && !r.dead);
@@ -3678,7 +3764,7 @@ function placeRider(rider, x, z, yaw = 0) {
   if (rider.bail) endBail(rider, true);
   rider.state = createBikeState(x, z, yaw, rider.bike);
   applyBikeLook(rider);
-  rider.health = GUN.maxHealth; rider.dead = false; rider.gunCharge = [1, 1, 1]; rider.cruise = false; rider.glider.on = false; rider.gliderDeploy = 0; rider.ammo = []; rider.melee = { t: 0, total: 0, side: 0, hit: false }; rider.semiPrev = [false, false, false]; rider.semiRise = [false, false, false];   // a fresh bike is a healthy bike
+  rider.health = GUN.maxHealth; rider.dead = false; rider.gunCharge = [1, 1, 1]; rider.cruise = false; rider.glider.on = false; rider.glider.sweep = 0; if (rider.jet) { rider.jet.heat = rider.jet.fire = rider.jet.out = 0; } rider.gliderDeploy = 0; rider.ammo = []; rider.melee = { t: 0, total: 0, side: 0, hit: false }; rider.semiPrev = [false, false, false]; rider.semiRise = [false, false, false];   // a fresh bike is a healthy bike
   resetRiderTracks(rider); // a teleported bike must not draw a line from where it was
   const s = rider.state;
   syncBikeMeshes(rider, new THREE.Euler(s.pitch, s.yaw, s.roll, 'YXZ'), 0);
@@ -3713,6 +3799,7 @@ function onPlayerCrash() {
   crashBanner.querySelector('p').innerHTML = inMission ? '' : 'Press <b>R</b> to get back on the bike';
   crashBanner.style.display = 'block';
   playCrashSound();
+  if (inMission && CAMP.onPlayerDown && CAMP.onPlayerDown()) return;
   if (inMission) {                                            // there is no respawn in a mission: a beat to see it happen, then the game pauses on a menu
     const ms = game.mission;
     dbgLog('Player ' + (player.dead ? 'destroyed' : 'crashed') + ' - MISSION FAILED');
@@ -3860,6 +3947,7 @@ function setPaused(paused) {
 // A browser page cannot close its own tab, so "Quit" goes to the title screen instead
 function quitToMenu() {
   game.workshop = false;
+  if (CAMP.leave) CAMP.leave(true);
   if (game.mission && !game.mission.done) restoreFreeRideGuns();
   game.quit = true; game.mission = null; game.missionDone = false; game.missionFailed = false;
   setPaused(true);
@@ -3888,6 +3976,8 @@ const ACTIONS = [
   { id: 'gun3', label: 'Fire gun 3 (rear)', def: 'Digit3' },
   { id: 'gunLink', label: 'Link / unlink guns', def: 'KeyK' },
   { id: 'glider', label: 'Hang glider', def: 'Space' },
+  { id: 'jet', label: 'Sweep wings back / jet boosters (hold)', def: 'ShiftLeft' },
+  { id: 'target', label: 'Lock on / next target', def: 'KeyF' },
   { id: 'cruise', label: 'Cruise control (full throttle)', def: 'Backslash' },
   { id: 'healthbars', label: 'Enemy health bars', def: 'KeyH' },
   { id: 'view', label: 'First person view (switches between the two first person views)', def: 'KeyC' },
@@ -3942,7 +4032,7 @@ function assignKey(actionId, code) {
   renderHelp();
 }
 
-// ---- Game controller (an Xbox 360 style pad on the browser's standard mapping)
+// ---- Game controller (an Xbox 360 style pad; other pads are translated to its button order, see Controller layouts below)
 // Triggers are analog (half a pull = half the throttle or brake); the left stick steers (side to side; under the glider up / down tilts the wing);
 // the right stick moves the camera. Every button can be rebound in Options > Controls; the sticks and Start are fixed.
 const PAD_NAMES = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'L-Stick', 'R-Stick', 'D-Up', 'D-Down', 'D-Left', 'D-Right', 'Guide'];
@@ -3973,7 +4063,7 @@ function assignPad(actionId, idx) {
   padBindings[actionId] = idx;
   rebuildPadLookup(); savePadBindings(); renderHelp();
 }
-const pad = { on: false, id: '', btn: new Array(17).fill(0), prev: new Array(17).fill(0), lx: 0, ly: 0, rx: 0, ry: 0 };
+const pad = { on: false, slot: -1, id: '', btn: new Array(17).fill(0), prev: new Array(17).fill(0), lx: 0, ly: 0, rx: 0, ry: 0 };
 let inputIsPad = false;                                    // the last thing you touched: the pad (labels and narration then name pad buttons)
 function padVal(actionId) { const i = padBindings[actionId]; return i >= 0 ? pad.btn[i] : 0; }
 const heldAct = id => !!keys[bindings[id]] || padVal(id) > 0.5;
@@ -3990,24 +4080,186 @@ function stickVec(x, y, dead) {                             // radial dead zone,
   const k = Math.min(1, (m - dead) / (1 - dead)) / m;
   return [x * k, y * k];
 }
+// ---- Controller layouts: which button is which on each controller
+// Browsers put an Xbox pad in one fixed order (the "standard" mapping). Many other pads arrive with their own numbering, a Moga that isn't in
+// Xbox mode among them: its X button comes in as our Y, its RB as our gas. A layout says where to find each of our 17 buttons and 4 stick axes:
+//   { b: n }           button n
+//   { a: n, lo, hi }   axis n used as a button, resting at lo and fully pulled at hi (alt: a plain button to use if that axis never moves)
+//   { hat: n, d }      a D-pad squeezed into axis n; d = 0 up, 1 right, 2 down, 3 left
+//   { a: n, s }        (sticks) axis n, times s
+// Order of preference: what you taught the game with SET UP CONTROLLER, then the browser's own mapping, then the Moga layouts, then as it comes.
+let padLayouts = {};                                       // taught layouts, by controller name
+try { padLayouts = JSON.parse(loadSetting('padLayouts', '{}')) || {}; } catch (e) { padLayouts = {}; }
+const PAD_PLAIN = { kind: 'plain', btn: PAD_NAMES.map((_, i) => ({ b: i })), ax: [0, 1, 2, 3].map(a => ({ a, s: 1 })) };
+function mogaLayout(gp) {
+  const id = gp.id.toLowerCase(), n = gp.buttons.length, ua = navigator.userAgent;
+  const ids = id.match(/vendor: ([0-9a-f]{4}) product: ([0-9a-f]{4})/) || id.match(/^([0-9a-f]{1,4})-([0-9a-f]{1,4})-/) || [];      // Chrome's and Firefox's ways to write it
+  const model = (ids[1] || '').padStart(4, '0') + ':' + (ids[2] || '').padStart(4, '0');
+  if (!/moga/.test(id) && !['20d6:0dad', '20d6:6271', '20d6:89e5', '24c6:891a', '24c6:891b', '24c6:892a', '24c6:892b'].includes(model)) return null;
+  if (/Android/.test(ua)) return null;                      // Android names the buttons itself
+  const linux = /Linux|X11|CrOS/.test(ua), mac = /Mac/.test(ua);
+  // A B X Y LB RB, Back Start L-Stick R-Stick Guide: with gaps in the numbering, or packed together
+  const at = n >= 15 ? [0, 1, 3, 4, 6, 7, 10, 11, 13, 14, 12] : linux ? [0, 1, 2, 3, 4, 5, 9, 6, 7, 8] : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+  const [lt, rt] = linux ? [5, 4] : mac ? [3, 4] : [4, 3];
+  const btn = new Array(17).fill(null);
+  [0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 16].forEach((ours, i) => { if (at[i] !== undefined) btn[ours] = { b: at[i] }; });
+  btn[6] = { a: lt, lo: -1, hi: 1 }; btn[7] = { a: rt, lo: -1, hi: 1 };
+  if (n >= 15) { btn[6].alt = 8; btn[7].alt = 9; }
+  if (linux) { btn[12] = { a: 7, lo: 0, hi: -1 }; btn[13] = { a: 7, lo: 0, hi: 1 }; btn[14] = { a: 6, lo: 0, hi: -1 }; btn[15] = { a: 6, lo: 0, hi: 1 }; }
+  else [0, 2, 3, 1].forEach((d, i) => { btn[12 + i] = { hat: 9, d }; });
+  return { kind: 'moga', btn, ax: [0, 1, 2, linux ? 3 : 5].map(a => ({ a, s: 1 })) };
+}
+function padLayoutFor(gp) {
+  const own = padLayouts[gp.id];
+  if (own && Array.isArray(own.btn) && Array.isArray(own.ax)) return own;
+  return gp.mapping === 'standard' ? PAD_PLAIN : mogaLayout(gp) || PAD_PLAIN;
+}
+const rawBtn = (gp, i) => { const b = gp.buttons[i]; return b ? Math.max(b.value || 0, b.pressed ? 1 : 0) : 0; };
+function hatPoints(v, d) {                                  // a D-pad axis runs clockwise from -1 (up) in 8 steps to 1 (up-left); past 1 = let go
+  if (v === 0 || v < -1.05 || v > 1.05) return 0;           // exactly 0 is an axis the browser has no reading for yet
+  const away = Math.abs(Math.round((v + 1) * 3.5) - d * 2);
+  return Math.min(away, 8 - away) <= 1 ? 1 : 0;
+}
+function padSource(p, gp, src) {
+  if (!src) return 0;
+  if (src.b !== undefined) return rawBtn(gp, src.b);
+  const n = src.hat !== undefined ? src.hat : src.a, v = gp.axes[n] || 0;
+  if (src.hat !== undefined) return hatPoints(v, src.d);
+  if (!p.moved[n]) return src.alt !== undefined ? rawBtn(gp, src.alt) : 0;      // an axis reads 0 until its first report, which on a trigger would be half throttle
+  return clamp((v - src.lo) / (src.hi - src.lo), 0, 1);
+}
+const padStates = {};                                      // every connected controller, by its slot: where its buttons and sticks are now, in our order
+function readPad(gp) {
+  let p = padStates[gp.index];
+  if (!p || p.id !== gp.id) p = padStates[gp.index] = { id: gp.id, moved: [], btn: new Array(17).fill(0), axes: [0, 0, 0, 0], ref: null, touched: false, layout: PAD_PLAIN };
+  gp.axes.forEach((v, i) => { if (v !== 0) p.moved[i] = true; });
+  p.layout = padLayoutFor(gp);
+  p.touched = false;                                       // true in the frame a button goes down or a stick is pushed (judged by movement: some pads rest an axis at -1)
+  for (let i = 0; i < 17; i++) {
+    let v = padSource(p, gp, p.layout.btn[i]);
+    if ((i === 6 || i === 7) && v < 0.05) v = 0;
+    if (v >= 0.5 && p.btn[i] < 0.5) p.touched = true;
+    p.btn[i] = v;
+  }
+  for (let i = 0; i < 4; i++) { const src = p.layout.ax[i]; p.axes[i] = src ? (gp.axes[src.a] || 0) * src.s : 0; }
+  if (!p.ref) p.ref = [...p.axes];
+  else if (p.axes.some((v, i) => Math.abs(v - p.ref[i]) > 0.5)) { p.touched = true; p.ref = [...p.axes]; }
+}
 function pollPad() {
-  let gp = null;
-  try { const list = navigator.getGamepads ? navigator.getGamepads() : []; for (const g of list) if (g && g.connected && (!gp || (g.mapping === 'standard' && gp.mapping !== 'standard'))) gp = g; } catch (e) {}
-  if (!gp) {
-    if (pad.on) { pad.on = false; pad.btn.fill(0); pad.prev.fill(0); pad.lx = pad.ly = pad.rx = pad.ry = 0; if (game.page === 'controls') renderKeyRows(); }
+  let list = [];
+  try { list = [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(g => g && g.connected); } catch (e) {}
+  for (const k in padStates) if (!list.some(g => g.index === +k)) delete padStates[k];
+  if (!list.length) {
+    if (pad.on) { pad.on = false; pad.slot = -1; pad.btn.fill(0); pad.prev.fill(0); pad.lx = pad.ly = pad.rx = pad.ry = 0; if (game.page === 'controls') renderKeyRows(); }
     return;
   }
-  if (!pad.on || pad.id !== gp.id) { pad.on = true; pad.id = gp.id; if (game.page === 'controls') renderKeyRows(); }
-  for (let i = 0; i < 17; i++) {
-    const b = gp.buttons[i];
-    pad.prev[i] = pad.btn[i];
-    let v = b ? Math.max(b.value || 0, b.pressed ? 1 : 0) : 0;
-    if ((i === 6 || i === 7) && v < 0.05) v = 0;
-    pad.btn[i] = v;
-  }
-  [pad.lx, pad.ly] = stickVec(gp.axes[0] || 0, gp.axes[1] || 0, 0.14);
-  [pad.rx, pad.ry] = stickVec(gp.axes[2] || 0, gp.axes[3] || 0, 0.16);
+  for (const g of list) readPad(g);
+  if (padSetupOn()) { pad.btn.fill(0); pad.lx = pad.ly = pad.rx = pad.ry = 0; padSetupTick(list); return; }
+  // With two controllers plugged in, the one you touched last is the one that rides
+  let gp = list.find(g => g.index === pad.slot);
+  if (!gp || !padStates[gp.index].touched) gp = list.find(g => padStates[g.index].touched) || gp || list.find(g => g.mapping === 'standard') || list[0];
+  const now = padStates[gp.index];
+  if (!pad.on || pad.slot !== gp.index || pad.id !== gp.id) { pad.on = true; pad.slot = gp.index; pad.id = gp.id; if (game.page === 'controls') renderKeyRows(); }
+  for (let i = 0; i < 17; i++) { pad.prev[i] = pad.btn[i]; pad.btn[i] = now.btn[i]; }
+  [pad.lx, pad.ly] = stickVec(now.axes[0], now.axes[1], 0.14);
+  [pad.rx, pad.ry] = stickVec(now.axes[2], now.axes[3], 0.16);
+  if (game.page === 'controls') showPadStatus();
   for (let i = 0; i < 17; i++) if (pad.btn[i] >= 0.5 && pad.prev[i] < 0.5) padPressed(i);
+}
+// SET UP CONTROLLER (Controls page): asks for each button in turn and remembers what the controller sends, so any pad can be made to match
+const PAD_SETUP = 'pad-setup';                             // held in game.capture meanwhile, so keys and menus stay quiet and Esc cancels
+const PAD_STEPS = [
+  ['Press A (the bottom button)', 0], ['Press B (the right button)', 1], ['Press X (the left button)', 2], ['Press Y (the top button)', 3],
+  ['Press LB (the left bumper)', 4], ['Press RB (the right bumper)', 5], ['Pull LT (the left trigger) all the way', 6], ['Pull RT (the right trigger) all the way', 7],
+  ['Press Back (or Select)', 8], ['Press Start', 9], ['Click the left stick in', 10], ['Click the right stick in', 11],
+  ['Press the D-pad up', 12], ['Press the D-pad down', 13], ['Press the D-pad left', 14], ['Press the D-pad right', 15],
+  ['Push the left stick right', 'ax0'], ['Pull the left stick down', 'ax1'], ['Push the right stick right', 'ax2'], ['Pull the right stick down', 'ax3'],
+];
+const padSetupBtn = document.getElementById('pad-setup-btn'), padSetupEl = document.getElementById('pad-setup');
+const padSetupOn = () => game.capture === PAD_SETUP;
+let padSetup = null;
+function startPadSetup() {
+  padSetup = { step: 0, slot: -1, id: '', layout: { kind: 'own', btn: new Array(17).fill(null), ax: new Array(4).fill(null) }, rest: {}, peak: null, note: '' };
+  game.capture = PAD_SETUP; game.capturePad = true;
+  renderKeyRows();
+}
+function endPadSetup() { padSetup = null; if (padSetupOn()) { game.capture = null; game.capturePad = false; } renderKeyRows(); }
+function nextPadStep() {
+  const s = padSetup;
+  s.step++; s.peak = null; s.note = ''; s.rest = {};
+  if (s.step < PAD_STEPS.length) { renderPadSetup(); return; }
+  if (s.id) { padLayouts[s.id] = s.layout; saveSetting('padLayouts', JSON.stringify(padLayouts)); }
+  endPadSetup();
+}
+const padInputKey = src => src.b !== undefined ? 'b' + src.b : src.hat !== undefined ? 'h' + src.hat + src.d : 'a' + src.a + (src.s ? '' : src.hi > src.lo ? '+' : '-');
+function padSetupTick(list) {
+  const s = padSetup, now = performance.now();
+  for (const gp of list) {
+    if (s.slot >= 0 && gp.index !== s.slot) continue;
+    const btn = gp.buttons.map((_, i) => rawBtn(gp, i)), axes = [...gp.axes];
+    const r = s.rest[gp.index] || (s.rest[gp.index] = { t: now, last: axes, base: null });
+    if (!r.base) {                                          // first wait until everything is let go and holds still: that is this step's rest position
+      if (btn.some(v => v >= 0.3) || axes.some((v, i) => Math.abs(v - r.last[i]) > 0.04)) { r.t = now; r.last = axes; }
+      if (now - r.t > 150) r.base = axes;
+      continue;
+    }
+    // Follow the press to its furthest point; it counts once it is let go
+    const p = r.peak || (r.peak = { btn: btn.map(() => 0), axes: [...r.base] });
+    btn.forEach((v, i) => { p.btn[i] = Math.max(p.btn[i], v); });
+    axes.forEach((v, i) => { if (Math.abs(v - r.base[i]) > Math.abs(p.axes[i] - r.base[i])) p.axes[i] = v; });
+    const src = padSetupPick(PAD_STEPS[s.step][1], r.base, p);
+    if (!src) continue;
+    const n = src.hat !== undefined ? src.hat : src.a;
+    const held = src.b !== undefined ? btn[src.b] >= 0.3 : Math.abs(axes[n] - r.base[n]) > 0.5 * Math.abs(p.axes[n] - r.base[n]);
+    if (held) continue;
+    s.slot = gp.index; s.id = gp.id;
+    const slot = PAD_STEPS[s.step][1], key = padInputKey(src);
+    const taken = PAD_STEPS.slice(0, s.step).find(([, o]) => { const u = typeof o === 'number' ? s.layout.btn[o] : s.layout.ax[+o.slice(2)]; return u && padInputKey(u) === key; });
+    if (taken) { s.note = 'That one is already used for: ' + taken[0]; s.rest = {}; renderPadSetup(); return; }
+    if (typeof slot === 'number') s.layout.btn[slot] = src; else s.layout.ax[+slot.slice(2)] = src;
+    nextPadStep();
+    return;
+  }
+}
+// Which input moved in this step? Sticks must be an axis, triggers are better as one (half a pull = half the throttle), everything else is a button if it can be
+function padSetupPick(slot, base, peak) {
+  const b = peak.btn.findIndex(v => v >= 0.5);
+  if (slot >= 12 && slot <= 15 && b < 0) {                  // a D-pad on one axis rests beyond 1, and any direction brings it back inside
+    const hat = base.findIndex((v, i) => Math.abs(v) > 1.05 && Math.abs(peak.axes[i]) <= 1.05);
+    if (hat >= 0) return { hat, d: Math.round((peak.axes[hat] + 1) * 3.5 / 2) % 4 };
+  }
+  let a = -1, far = 0.55;
+  base.forEach((v, i) => { const d = Math.abs(peak.axes[i] - v); if (Math.abs(v) <= 1.05 && d > far) { a = i; far = d; } });
+  if (typeof slot !== 'number') return a >= 0 ? { a, s: Math.sign(peak.axes[a] - base[a]) } : null;
+  if (b >= 0 && !((slot === 6 || slot === 7) && a >= 0)) return { b };
+  return a >= 0 ? { a, lo: +base[a].toFixed(3), hi: +peak.axes[a].toFixed(3) } : null;
+}
+function renderPadSetup() {
+  const on = padSetupOn() && !!padSetup;
+  padSetupEl.style.display = on ? 'block' : 'none';
+  padSetupBtn.style.display = keyRowsEl.style.display = keysResetBtn.style.display = on ? 'none' : '';
+  if (!on) { padSetup = null; return; }
+  document.getElementById('pad-setup-count').textContent = 'Button ' + (padSetup.step + 1) + ' of ' + PAD_STEPS.length;
+  document.getElementById('pad-setup-ask').textContent = PAD_STEPS[padSetup.step][0];
+  document.getElementById('pad-setup-note').textContent = padSetup.note;
+}
+padSetupBtn.addEventListener('click', () => { padSetupBtn.blur(); startPadSetup(); });
+document.getElementById('pad-setup-skip').addEventListener('click', e => { e.target.blur(); if (padSetup) nextPadStep(); });
+document.getElementById('pad-setup-cancel').addEventListener('click', e => { e.target.blur(); endPadSetup(); });
+// The line above the list: which controller, how its buttons are being read, and what you are holding right now
+let padStatusText = '';
+function showPadStatus() {
+  const st = document.getElementById('pad-status');
+  if (!st) return;
+  let text = 'Controller: none found yet (press a button on it)';
+  if (padSetupOn()) text = 'On the controller you want to set up:';
+  else if (pad.on && padStates[pad.slot]) {
+    const layout = padStates[pad.slot].layout, held = PAD_NAMES.filter((_, i) => pad.btn[i] >= 0.5);
+    const gp = [...navigator.getGamepads()].find(g => g && g.index === pad.slot);
+    text = 'Controller: ' + pad.id + '. ' + (layout.kind === 'own' ? 'Buttons read the way you set them up.' : layout.kind === 'moga' ? 'Recognized as a Moga.'
+      : gp && gp.mapping === 'standard' ? 'Recognized by your browser.' : "Your browser doesn't know this one, so its buttons may be mixed up: use SET UP CONTROLLER.") + (held.length ? ' You are pressing: ' + held.join(', ') : '');
+  }
+  if (text !== padStatusText) st.textContent = padStatusText = text;
 }
 function setInputPad(on) { if (inputIsPad !== on) { inputIsPad = on; renderHelp(); } }
 const fakeKey = code => window.dispatchEvent(new KeyboardEvent('keydown', { code, key: code, bubbles: true }));
@@ -4113,8 +4365,8 @@ function renderKeyRows() {
     row.appendChild(pb);
     keyRowsEl.appendChild(row);
   }
-  const st = document.getElementById('pad-status');
-  if (st) st.textContent = pad.on ? 'Controller: ' + pad.id : 'Controller: none found yet (press a button on it)';
+  showPadStatus();
+  renderPadSetup();
 }
 
 
@@ -4132,7 +4384,7 @@ function showHub(show) { game.hub = show; setPaused(true); }
 document.querySelectorAll('[data-page]').forEach(btn => btn.addEventListener('click', () => { btn.blur(); openPage(btn.dataset.page); }));
 document.querySelectorAll('.page-back').forEach(btn => btn.addEventListener('click', () => { btn.blur(); closePage(); }));
 document.getElementById('hub-back-btn').addEventListener('click', () => { showHub(false); });
-keysResetBtn.addEventListener('click', () => { keysResetBtn.blur(); setDefaultBindings(); saveBindings(); setDefaultPadBindings(); savePadBindings(); game.capture = null; game.capturePad = false; renderKeyRows(); renderHelp(); });
+keysResetBtn.addEventListener('click', () => { keysResetBtn.blur(); setDefaultBindings(); saveBindings(); setDefaultPadBindings(); savePadBindings(); padLayouts = {}; saveSetting('padLayouts', '{}'); game.capture = null; game.capturePad = false; renderKeyRows(); renderHelp(); });
 
 // The controls list in the top-left panel always shows the current keys
 function renderHelp() {
@@ -4383,6 +4635,7 @@ quitBtn.addEventListener('click', () => { quitBtn.blur(); quitToMenu(); });
 // Swaps the world: new height function, rebuilt ground, bike and AI riders put back on the ground
 function loadLevel(level) {
   currentLevel = level;
+  if (CAMP.onLevel) CAMP.onLevel(level);
   refreshWarehouse();
   skyUniforms.uCloudH.value = level.cloudHeight || CLOUD_HEIGHT;
   FOG_DENSITY = level.fogDensity || 0.00014;
@@ -4392,7 +4645,7 @@ function loadLevel(level) {
   resetPlayer();
   updateTerrain(player.state.pos.x, player.state.pos.z);
   resetWarehouse();
-  for (const rider of aiRiders) if (!rider.ai.hostile) respawnAiRider(rider);
+  for (const rider of aiRiders) if (isFreeRider(rider)) respawnAiRider(rider);
 }
 
 
@@ -4745,6 +4998,7 @@ function updateRoadLights() {
 }
 // Pushes a bike out of the trees, rocks and sheds beside the road
 function collideObstacles(s) {
+  if (CAMP.collide) CAMP.collide(s);
   if (!WAREHOUSE.active) return;
   collideGiantTree(s);
   const x = s.pos.x, z = s.pos.z;
@@ -4778,6 +5032,7 @@ function collideGiantTree(s) {
   }
 }
 function obstacleAt(x, y, z, m) {
+  if (CAMP.solidAt && CAMP.solidAt(x, y, z, m)) return true;
   if (!WAREHOUSE.active) return false;
   for (const o of ROAD_OBS) {
     if (y < o.y0 - m || y > o.y1 + m) continue;
@@ -4820,8 +5075,8 @@ function warehouseBoxAt(x, y, z, m) {
 }
 
 function warehouseSegmentHit(x0, y0, z0, x1, y1, z1) {
-  if (!WAREHOUSE.active) return 2;
-  let best = 2;
+  let best = CAMP.segHit ? CAMP.segHit(x0, y0, z0, x1, y1, z1) : 2;
+  if (!WAREHOUSE.active) return best;
   for (const W of WAREHOUSES) best = Math.min(best, warehouseSegmentHitOne(W, x0, y0, z0, x1, y1, z1));
   return best;
 }
@@ -5033,13 +5288,14 @@ let selectedLevel = LEVELS[1];
 (() => { const saved = LEVELS.find(l => l.id === loadSetting('level', 'big')); if (saved && !saved.locked) selectedLevel = saved; })();
 
 function playLevel(level, keepLook) {
+  if (CAMP.leave) CAMP.leave();                                           // whatever the last story mission left standing is cleared away
   defaultCamera(); setModeFov('free', 50);
   game.mission = null; spawnOverride = null;
   if (!keepLook) setBikeColor(player.model, 'orange');
   selectedLevel = level;
   saveSetting('level', level.id);
   if (currentLevel !== level) loadLevel(level);
-  else { resetPlayer(); resetWarehouse(); for (const rider of aiRiders) if (!rider.ai.hostile) respawnAiRider(rider); }
+  else { resetPlayer(); resetWarehouse(); for (const rider of aiRiders) if (isFreeRider(rider)) respawnAiRider(rider); }
   camera.clearViewOffset();
   applyFov();                       // the title's film-style lens goes back to the player's field of view
   setPaused(false);
@@ -5069,6 +5325,7 @@ function startJustRide(level) {
   aiSlider.dispatchEvent(new Event('input'));
   playLevel(level, true);
   setBikeColor(player.model, pickRandom(BIKE_COLORS).id);
+  if (CAMP.fitJets) CAMP.fitJets(player, 2);                 // free ride comes with a pair of Fuse's jets
 }
 
 // A top-down, shaded map of a level for its tile (drawn once, from the level's real height function)
@@ -5203,13 +5460,14 @@ function buildMissionTiles() {
 function startMission(m) {
   defaultCamera();
   playLevel(LEVELS.find(l => l.id === m.level), true);
-  setModeFov(m.clan ? 'm1' : 'mission', 40);                            // missions start on the narrower lens
+  setModeFov(m.clan ? 'm1' : 'mission', m.fov || 40);                            // missions start on the narrower lens
   game.mission = { m, steps: 0, done: false };
   while (fxRings.length) { const f = fxRings.pop(); const o = f.flash || f.mesh; scene.remove(o); }   // leftover crash effects from a previous run
   if (m.summit) { spawnOverride = findSummit(); resetPlayer(); }      // mission 2 starts on top of the mountain
   resetMissionGuns();
   dbgLines.length = 0; renderDbg(); dbgLog('Mission started');
-  setDayTime(15 / 24); applySky(); syncTimeControls();      // missions start at 3 PM
+  setDayTime(m.time || 15 / 24); applySky(); syncTimeControls();      // missions start at 3 PM unless the story says otherwise
+  if (CAMP.begin) CAMP.begin(game.mission);
   document.body.classList.toggle('hide-tuning', !game.debug);
 }
 function formatMissionTime(steps) {
@@ -5239,7 +5497,7 @@ function playSuccessSound() {
   src.connect(bp); bp.connect(ng); ng.connect(out); src.start(t);
 }
 function missionSuccess() {
-  const ms = game.mission; ms.done = true; dbgLog('MISSION SUCCESS');
+  const ms = game.mission; ms.done = true; if (CAMP.onSuccess) CAMP.onSuccess(ms); dbgLog('MISSION SUCCESS');
   const mi = MISSIONS.indexOf(ms.m);
   if (ms.m.noGlider) profile.glider = true;
   if (ms.m.clan) profile.mg = true;                                            // the Commander's machine guns stay on your bike                                     // the hang glider is yours from now on
@@ -5414,6 +5672,7 @@ function doAction(action) {
     setPanel('left', false);
     setPanel('right', false);
   }
+  if (CAMP.action && CAMP.action(action)) return;
   if (action === 'reset') { if (!(game.mission && !game.debug && !game.mission.done)) resetPlayer(); }      // no respawning in the middle of a mission
   else if (action === 'mute') { audio.muted = !audio.muted; applyVolumes(); }
   else if (action === 'rings') setTerrainDebugTint(!terrainDebugTint);
@@ -5421,6 +5680,7 @@ function doAction(action) {
   else if (action === 'lights') player.lights = !player.lights;
   else if (action === 'healthbars') game.enemyBars = !game.enemyBars;
   else if (action === 'glider') toggleGlider(player);
+  else if (action === 'target') { if (CAMP.nextTarget) CAMP.nextTarget(); }
   else if (action === 'gunLink') setGunLink(!player.gunLink);
   else if (action === 'cruise') player.cruise = !player.cruise;
   else if (action === 'view') setViewMode(viewMode === 1 ? 2 : 1);   // chase -> first person, then between the two first person views
@@ -5640,7 +5900,7 @@ function getKeyboardControls() {
     gas: gasAmt > 0.02,
     brake: brakeAmt > 0.02,
     gasAmt, brakeAmt,
-    kGas: keys[bindings.gas] ? 1 : 0, kBrake: keys[bindings.brake] ? 1 : 0,        // the keyboard's own gas / brake (the glider's tilt keys; the pad's triggers are kept free for a future propeller)
+    kGas: keys[bindings.gas] ? 1 : 0, kBrake: keys[bindings.brake] ? 1 : 0,        // the keyboard's own gas / brake (the glider's tilt keys; the pad's right trigger is the jet throttle in the air)
     rearBrake: Math.max(keys[bindings.rearBrake] ? 1 : 0, live ? padVal('rearBrake') : 0),
     steer: clamp(kb + stickSteer, -1, 1),
     bodyLean: ((live || tl) && !player.glider.on) ? clamp(stickY, -1, 1) : 0,   // left stick back / forward: the rider leans his body back / forward a little in the air (and tilts the bike a little, see applyPitchControls)
@@ -5648,6 +5908,7 @@ function getKeyboardControls() {
     analog: ((inputIsPad && live) || (tl && touchCtl.steering)) && kb === 0,          // a stick: the bars and the lean follow it at once
     pitchUp: heldAct('wheelie'),
     pitchDown: heldAct('nose'),
+    jet: Math.max(heldAct('jet') ? 1 : 0, tl && touchCtl.jet ? 1 : 0, player.glider.on && player.jets ? Math.max(live ? padVal('gas') : 0, tl ? touchCtl.gas : 0) : 0),   // under the wing the pad's right trigger and the touch lever are the jets' throttle
     fire: (heldAct('fire') || (tl && touchCtl.fire)) && !game.paused,
     gun1: heldAct('gun1') && !game.paused,
     gun2: heldAct('gun2') && !game.paused,
@@ -5803,13 +6064,12 @@ function solveWheelPhysics(rider, mountWorld, prevComp, isRear, gas, brake, forw
     let longForce = 0, aLong = 0;                     // aLong: how hard the bike is being sped up (+) or slowed (-), for the front-wheel torque
     if (isRear) state.wheelSlip = 0;
     if (isRear && gas) {
-      const torque = getEngineTorqueFactor(state.rpm);
-      const gearPush = setup.gearRatio * (state.bike.gearMph[state.bike.gears] / state.bike.gearMph[state.gear]);
       // Rev limiter: once the wheels are turning the engine as fast as the limiter allows in this gear, the drive cuts out,
       // however much power there is, so the top speed in a gear is set by the gearing and not by the power slider
       const gearTopMph = state.bike.gearMph[state.gear] / setup.gearRatio;
       const limiter = clamp((1 - Math.max(0, forwardSpeed * MPH_PER_UNIT) / gearTopMph) / 0.03, 0, 1);
-      const engineDrive = DRIVE_FORCE * torque * limiter * setup.power * state.bike.powerScale * gearPush / BIKE_MASS;
+      const engineDrive = getWheelDrive(state.bike, setup, state.gear, state.rpm) * limiter;
+      state.climb = slopeForward.y;                              // how steep the ground is ahead, for the automatic gearbox
 
       const maxDrive = grip.staticMu * normalLoad * 0.72 / BIKE_MASS;
       // Past the tyres' grip the rear wheel spins. Extra power above the 200% default still helps a little
@@ -6019,17 +6279,24 @@ function updateDrivetrain(rider, controls, forwardSpeed, rearRes, frontRes) {
     // Higher gearRatio = shorter gears (lower top speed per gear, higher RPM at the same MPH)
     const gearMax = state.bike.gearMph[state.gear] / rider.setup.gearRatio;
     const targetRpm = IDLE_RPM + (currentMph / gearMax) * (REDLINE_RPM - IDLE_RPM);
-    // Allow slight clutch slip/rev rise when pinning throttle at low speed
-    const slipBoost = (gas && targetRpm < 3200) ? (3200 - targetRpm) * 0.35 : 0;
+    const wheelRpm = Math.min(targetRpm, state.rpm);
+    // Pinning the throttle at low speed slips the clutch, so the engine revs up to where it has torque instead of bogging down
+    const slipBoost = (gas && targetRpm < CLUTCH_RPM) ? (CLUTCH_RPM - targetRpm) * 0.8 * (state.gear === 1 ? 1 : 0.5) : 0;
     state.rpm += ((targetRpm + slipBoost) - state.rpm) * gainPerStep(state.startTimer > 0 ? 0.05 : 0.25);   // slow spool-up right after a start
     if (gas && state.wheelSlip > 0) state.rpm += (REDLINE_RPM * 0.96 - state.rpm) * gainPerStep(0.12 * state.wheelSlip);   // a spinning tyre lets the engine rev out
 
     // Smart auto-shift (unless the rider just shifted manually)
     if (state.shiftCooldown === 0) {
-      if (gas && state.rpm > AUTO_UPSHIFT_RPM && state.gear < state.bike.gears) {
-        state.gear++;
-        state.shiftCooldown = stepsFor(AUTO_SHIFT_COOLDOWN);
-      } else if (state.rpm < AUTO_DOWNSHIFT_RPM && state.gear > 1) {
+      // On a climb the gearbox stays in the gear that can hold the hill: no change up into a gear too weak for it, and a change down as soon as this one is
+      const bike = state.bike, setup = rider.setup, hill = GRAVITY * Math.max(0, state.climb || 0) + ROLLING_RESISTANCE / BIKE_MASS;
+      const holds = gear => getWheelDrive(bike, setup, gear, getGearRpm(bike, setup, gear, currentMph)) > hill * 1.08;
+      if (gas && state.rpm > AUTO_UPSHIFT_RPM && state.gear < bike.gears) {
+        if (state.climb < 0.06 || holds(state.gear + 1)) {
+          state.gear++;
+          state.shiftCooldown = stepsFor(AUTO_SHIFT_COOLDOWN);
+        }
+      } else if (state.gear > 1 && (wheelRpm < AUTO_DOWNSHIFT_RPM ||
+        gas && state.climb > 0.06 && !holds(state.gear) && getGearRpm(bike, setup, state.gear - 1, currentMph) < AUTO_UPSHIFT_RPM - 400)) {
         state.gear--;
         state.shiftCooldown = stepsFor(AUTO_SHIFT_COOLDOWN);
       }
@@ -6235,13 +6502,14 @@ function stepGlide(rider, controls) {
   // speed for height; tilt forward and you swing down and pick speed up. Nothing is faked: speed and height just trade.
   const dive = (controls.pitchDown ? 1 : (controls.kGas !== undefined ? controls.kGas : (controls.gas ? 1 : 0))) - (controls.pitchUp ? 1 : (controls.kBrake !== undefined ? controls.kBrake : (controls.brake ? 1 : 0))) + (controls.glideTilt || 0);   // W / S (or the pitch keys) and the left stick tilt the wing; the stick as far as it is pushed
   g.alpha += ((dive < 0 ? GLIDER.flareAlpha * Math.min(1, -dive) : dive > 0 ? GLIDER.diveAlpha * Math.min(1, dive) : 0) - g.alpha) * gainPerStep(0.05);   // wing angle relative to the airflow
-  const v = g.speed, vt = GLIDER.trimSpeed;
+  const sw = g.sweep || 0, push = rider.jet ? rider.jet.fire * JET.thrust * (rider.jet.power || 1) : 0;
+  const v = g.speed, vt = GLIDER.trimSpeed * (1 + GLIDER.sweepTrim * sw), ratio = GLIDER.glideRatio + (GLIDER.sweepRatio - GLIDER.glideRatio) * sw;
   const stall = v < 36 ? Math.max(0.2, (v - 20) / 16) : 1;                          // too slow and the wing stops lifting
   const liftRatio = Math.max(0, (v / vt) * (v / vt) * (1 + GLIDER.alphaLift * g.alpha) * stall);   // 1 = just enough lift to hold the path
-  const drag = GLIDER.gravity / GLIDER.glideRatio * (v / vt) * (v / vt) * (1 + 3 * g.alpha * g.alpha);
+  const drag = GLIDER.gravity / ratio * (v / vt) * (v / vt) * (1 + 3 * g.alpha * g.alpha);
   g.gamma += (GLIDER.gravity * (liftRatio - Math.cos(g.gamma)) / v - GLIDER.pathDamping * (g.gamma + Math.atan(1 / GLIDER.glideRatio))) * dt;
   g.gamma = clamp(g.gamma, -1.05, 0.9);
-  g.speed = clamp(v + (-GLIDER.gravity * Math.sin(g.gamma) - drag) * dt, 15, 160);
+  g.speed = clamp(v + (push - GLIDER.gravity * Math.sin(g.gamma) - drag) * dt, 15, 160 + GLIDER.sweepTop * sw);
 
   // Ridge lift: air blown up a slope that faces the wind (lets you soar along a ridge)
   let lift = 0;
@@ -6257,7 +6525,7 @@ function stepGlide(rider, controls) {
   g.vy = g.speed * Math.sin(g.gamma) + lift + g.assist;     // world climb rate: the path plus the rising air
 
   g.bank += (controls.steer * GLIDER.maxBank - g.bank) * gainPerStep(controls.analog ? 0.12 : 0.04);   // a stick banks the wing quickly
-  s.yaw += g.bank * GLIDER.turnRate * dt;
+  s.yaw += g.bank * GLIDER.turnRate * (1 - (1 - GLIDER.sweepTurn) * sw) * (rider.glideTurn || 1) * dt;
   s.steerAngle *= decayPerStep(0.9);
 
   const sy = Math.sin(s.yaw), cy = Math.cos(s.yaw);
@@ -6308,6 +6576,7 @@ function updateGliderVisuals(dt) {
     rider.gliderDeploy += (goal - rider.gliderDeploy) * Math.min(1, dt * 9);
     if (Math.abs(goal - rider.gliderDeploy) < 0.01) rider.gliderDeploy = goal;
     m.glider.visible = rider.gliderDeploy > 0.02;
+    if (m.setWingSweep && m.glider.visible) m.setWingSweep(smoothstep01(rider.glider.sweep || 0));
     const sc = Math.max(0.02, rider.gliderDeploy);
     m.glider.scale.set(sc * GLIDER.drawScale, sc * GLIDER.drawScale, sc * GLIDER.drawScale);
   }
@@ -6339,6 +6608,10 @@ function stepRiderInner(rider, controls) {
 
   applySteeringAndLean(state, controls, forwardSpeed);
   applyPitchControls(state, controls);
+  if (rider.jet && rider.jet.fire > 0.02) {                                          // jets on the ground (or in a jump): a hard shove from behind, fading out as you near their top speed
+    const room = clamp((JET.groundTop - forwardSpeed * bulletWorldScale) / 40, 0, 1);
+    state.vel.addScaledVector(forward, perStep(JET.thrust * JET.groundShare * rider.jet.fire * (rider.jet.power || 1) * room / bulletWorldScale / 60));
+  }
   integrateMotion(state);
   collideWarehouse(state);
   collideObstacles(state);
@@ -6391,6 +6664,9 @@ function stepPlayer() {
     camOrbit.yaw = ((camOrbit.yaw - pad.rx * 2.6 * FIXED_STEP + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
     camOrbit.pitch = clamp(camOrbit.pitch + pad.ry * 1.4 * FIXED_STEP, -0.5, 1.1);
   }
+  player.sweepKey = (controls.jet || 0) > 0.05;
+  stepJets(player, controls.jet || 0);
+  if (CAMP.beforePlayer) CAMP.beforePlayer(controls);
   const result = stepRider(player, controls);
   if (!result) return;
   updateGForce(result.forward);
@@ -7322,7 +7598,7 @@ function removeRiderAt(i) {
 
 // Removes one ordinary (slider-controlled) rider; the ambush riders are not part of the slider's count
 function removeAiRider() {
-  for (let i = aiRiders.length - 1; i >= 0; i--) if (!aiRiders[i].ai.hostile) { removeRiderAt(i); return; }
+  for (let i = aiRiders.length - 1; i >= 0; i--) if (isFreeRider(aiRiders[i])) { removeRiderAt(i); return; }
 }
 
 // The ambush squad: they start inside the warehouse, ride out of the door and hunt the player. Half carry gun 1, half gun 2.
@@ -7399,7 +7675,7 @@ const _hAim = new THREE.Vector3();
 // Called by the slider: adds or removes riders until there are `count`
 function setAiRiderCount(count) {
   count = clamp(count, 0, AI_CONFIG.maxRiders);
-  let n = aiRiders.filter(r => !r.ai.hostile).length;
+  let n = aiRiders.filter(isFreeRider).length;
   while (n < count) { addAiRider(); n++; }
   while (n > count) { removeAiRider(); n--; }
 }
@@ -7533,6 +7809,7 @@ function pickFleeTarget(rider, turnAway) {
   }
   pickFleeWaypoint(rider, turnAway, g2.x, g2.z - g2.hz - 40);
 }
+const isFreeRider = r => !r.ai.hostile && !r.ai.camp;            // an ordinary rider (not the clan, not someone the campaign brought)
 const isFleeing = ai => ai.mode === 'flee' || ai.mode === 'run';
 
 // The Cat Slash Commander: a 3.5x bigger rider on a 125cc with three times the health
@@ -7590,7 +7867,7 @@ function startBossGlide(rider) {
   rider.glider.on = false; toggleGlider(rider);
   rider.glider.assist = 50;                                 // a good boost on launch, so he has some height to sail away on
   if (ms) ms.glideOk = true;
-  speakLine("That's it, I'm outta here!");
+  speakLine("That's it, I'm outta here!", undefined, undefined, 'commander');
   if (ms && ms.m.clan) { ms.autoGlideBoss = rider; ms.autoGlideDone = false; }               // your own glider opens by itself once you face him (see stepAutoGlide)
 }
 // Where the gliding boss steers: away from you, but never into rising ground
@@ -7677,15 +7954,15 @@ function stepBossGlide(rider) {
 // (trunks, rocks) are tested as circles and walls, columns and crates as real boxes, so doorways stay usable.
 const OBS_GRID = { cell: 160, map: null, key: '' };
 function obsGrid() {
-  const key = ROAD_OBS.length + ':' + WAREHOUSES.map(W => W.boxes.length).join(',');
+  const key = (WAREHOUSE.active ? 1 : 0) + ':' + CAMP.obsVersion + ':' + ROAD_OBS.length + ':' + WAREHOUSES.map(W => W.boxes.length).join(',');
   if (OBS_GRID.map && OBS_GRID.key === key) return OBS_GRID.map;
   const map = new Map(), g = OBS_GRID.cell;
   const put = (o, x0, x1, z0, z1) => { for (let gx = Math.floor(x0 / g); gx <= Math.floor(x1 / g); gx++) for (let gz = Math.floor(z0 / g); gz <= Math.floor(z1 / g); gz++) { const k = gx + ',' + gz; let a = map.get(k); if (!a) map.set(k, a = []); a.push(o); } };
-  ROAD_OBS.forEach(o => {
+  (WAREHOUSE.active ? ROAD_OBS : []).concat(CAMP.obstacles).forEach(o => {
     if (o.r) put({ round: true, x: o.x, z: o.z, r: o.r, y0: o.y0, y1: o.y1 }, o.x - o.r, o.x + o.r, o.z - o.r, o.z + o.r);
     else put({ x0: o.x0, x1: o.x1, z0: o.z0, z1: o.z1, y0: o.y0, y1: o.y1 }, o.x0, o.x1, o.z0, o.z1);
   });
-  WAREHOUSES.forEach(W => W.boxes.forEach(bx => put(bx, bx.x0, bx.x1, bx.z0, bx.z1)));
+  if (WAREHOUSE.active) WAREHOUSES.forEach(W => W.boxes.forEach(bx => put(bx, bx.x0, bx.x1, bx.z0, bx.z1)));
   OBS_GRID.map = map; OBS_GRID.key = key;
   return map;
 }
@@ -7955,6 +8232,7 @@ function updateAiRider(rider) {
   const s = rider.state;
   const ai = rider.ai;
 
+  if (ai.camp && CAMP.stepRider && !ai.bossFall) { CAMP.stepRider(rider); return; }      // campaign riders have their own brains (campaign/engine.js)
   if (ai.bossFall) { stepBossFall(rider); return; }                       // the Commander shot down in the air: falling, then the big crash
   // Lying in the dirt after a wipeout, then back on the bike
   if (s.crashed) {
@@ -8079,6 +8357,7 @@ function spawnBullet(rider, gi, lag = 0, rear = false) {
   const sp = rider.spread || GUN.spread;
   const a = (hashUnit(id * 1.37) - 0.5) * 2 * sp, b = (hashUnit(id * 2.91 + 5) - 0.5) * 2 * sp;
   if (rider.aimDir) _gunV.set(rider.aimDir.x + a, rider.aimDir.y + b, rider.aimDir.z).normalize();      // enemy riders aim at where you will be
+  else if (rider.lockDir && gi !== 2 && !rear) _gunV.set(rider.lockDir.x + a, rider.lockDir.y + b, rider.lockDir.z).normalize();   // a locked target near the sights: the guns converge on it
   else _gunV.set(a, b, gi === 2 || rear ? -1 : 1).normalize().applyEuler(_gunEuler);
   const k = bulletWorldScale;
   let cal = rider.gunCal[gi] || CALIBERS.w762;
@@ -8216,7 +8495,7 @@ function stepAiMelee(rider) {
 }
 function meleeHit(rider, side) {
   const s = rider.state, sinY = Math.sin(s.yaw), cosY = Math.cos(s.yaw);
-  const targets = rider === player ? aiRiders : [player].concat(aiRiders.filter(r => r !== rider));
+  const targets = rider === player ? aiRiders.filter(r => !r.ai.ally) : [player].concat(aiRiders.filter(r => r !== rider));
   for (const r of targets) {
     if (!r.state || r.state.crashed || r.health <= 0) continue;
     const bs = r.bossScale || 1, dx = r.state.pos.x - s.pos.x, dz = r.state.pos.z - s.pos.z, dy = r.state.pos.y - s.pos.y;
@@ -8231,7 +8510,7 @@ function meleeHit(rider, side) {
 
 // Enemy gunfire is heard from a distance: every third round makes a sound, quieter the farther away it is
 function enemyGunSound(rider, gi = 0) {
-  if (!rider.ai || !rider.ai.hostile) return;
+  if (!rider.ai || !(rider.ai.hostile || rider.ai.ally)) return;
   rider.sfx = ((rider.sfx || 0) + 1) % 3;
   if (rider.sfx) return;
   const p = player.state.pos, s = rider.state.pos;
@@ -8295,14 +8574,15 @@ function playWreckBoom(x, y, z) {
 function damageRider(rider, shooter, amount, hx, hy, hz) {
   if (rider.health <= 0) return;
   if (BOT.god && rider === player) return;
+  if (CAMP.damage) { amount = CAMP.damage(rider, shooter, amount); if (!(amount > 0)) return; }       // armor, scripted moments, who is shielded
   rider.health = Math.max(0, rider.health - amount);
   if (rider === player) botEvent('hit', 'player took ' + amount.toFixed(1) + ', health ' + Math.round(rider.health));
   if (rider.auraShell) rider.auraHit = 3.0;
   if (shooter === player) rider.barUntil = performance.now() + GUN.barVisibleSec * 1000;   // bars of riders you shoot switch on by themselves
   spawnPuffs(hx, hy, hz, 4, 'spark');
   if (shooter === player && rider !== player) playHitPing(rider.health <= 0);
-  if (rider.ai && rider.ai.boss && rider.health > 0 && rider.health < rider.maxHealth / 2 && rider.ai.mode !== 'run' && !rider.ai.noRun) { rider.ai.mode = 'run'; rider.ai.fleeAt = 0; rider.ai.runTimer = stepsFor(3600); dbgLog('Boss under 50% health - runs for 60 s'); speakLine("Don't let him get away!"); }   // badly hurt: he runs
-  if (rider.ai && rider.ai.boss && rider.health > 0 && rider.health <= rider.maxHealth * 0.25 && !rider.ai.glided) startBossGlide(rider);   // nearly dead: he bolts, on a hang glider
+  if (rider.ai && rider.ai.boss && !rider.ai.camp && rider.health > 0 && rider.health < rider.maxHealth / 2 && rider.ai.mode !== 'run' && !rider.ai.noRun) { rider.ai.mode = 'run'; rider.ai.fleeAt = 0; rider.ai.runTimer = stepsFor(3600); dbgLog('Boss under 50% health - runs for 60 s'); speakLine("Don't let him get away!"); }   // badly hurt: he runs
+  if (rider.ai && rider.ai.boss && !rider.ai.camp && rider.health > 0 && rider.health <= rider.maxHealth * 0.25 && !rider.ai.glided) startBossGlide(rider);   // nearly dead: he bolts, on a hang glider
   if (rider.health <= 0) {
     rider.dead = true;
     if (rider.ai && rider.ai.hostile) dbgLog((rider.ai.boss ? 'BOSS' : rider.ai.chaser ? 'Chaser' : 'Squad rider') + ' killed (' + aiRiders.filter(r => r.ai && r.ai.hostile && r !== rider && !r.dead && !r.state.crashed).length + ' hostile left)');
@@ -8354,7 +8634,7 @@ function stepBullets() {
     const R0 = GUN.hitRadius;
     for (let r = -1; r < aiRiders.length; r++) {
       const rider = r < 0 ? player : aiRiders[r];
-      if (rider === owner || !rider.state || rider.state.crashed) continue;
+      if (rider === owner || !rider.state || rider.state.crashed || (CAMP.sameTeam && CAMP.sameTeam(owner, rider))) continue;
       const p = rider.state.pos, bs = rider.bossScale || 1, R = R0 * bs;
       const cx = p.x - x0, cy = p.y + 0.9 * bs - y0, cz = p.z - z0;
       let t = segLen2 > 0 ? (cx * dx + cy * dy + cz * dz) / segLen2 : 0;
@@ -8363,7 +8643,9 @@ function stepBullets() {
       if (ex * ex + ey * ey + ez * ez <= R * R && t < tRider) { tRider = t; hitRider = rider; }
     }
 
-    if (hitRider && tRider <= tGround) {
+    const tThing = CAMP.bulletHit ? CAMP.bulletHit(i, x0, y0, z0, dx, dy, dz, Math.min(tGround, tRider)) : 2;      // trucks, tanks, towers: anything that can be shot to bits
+    if (tThing <= 1) removeBullet(i);
+    else if (hitRider && tRider <= tGround) {
       damageRider(hitRider, owner, b.caliber[i].damage, x0 + dx * tRider, y0 + dy * tRider, z0 + dz * tRider);
       removeBullet(i);
     } else if (tGround <= 1) {
@@ -8794,6 +9076,7 @@ function stepSimulation() {
   stepPlayer();
   stepWarehouse();
   stepPickups();
+  if (CAMP.step) CAMP.step();
   for (const rider of aiRiders) updateAiRider(rider);
   for (let i = aiRiders.length - 1; i >= 0; i--) if (aiRiders[i].ai.remove) removeRiderAt(i);   // wrecked ambush riders are cleared away, never respawned
   stepBullets();
@@ -9151,7 +9434,8 @@ function showCaption(text, ms) {
   clearTimeout(captionTimer); captionTimer = setTimeout(hideCaption, ms);
 }
 function hideCaption() { clearTimeout(captionTimer); if (captionEl) captionEl.style.opacity = 0; }
-function speakLine(text, spoken, then) {
+function speakLine(text, spoken, then, who) {
+  if (CAMP.radio) { CAMP.radio(who || 'rosie', text, { spoken, then }); return; }      // the CB radio in campaign/engine.js plays every spoken line in the game
   dbgLog('NARRATOR: "' + text + '"');
   showCaption(text, 4500);
   let done = false;
@@ -9230,7 +9514,7 @@ function animate(now = performance.now()) {
 function frameBody(frameTime, realSeconds, now, draw) {
   if (game.paused) accumulator = 0;     // frozen: no time builds up, so there is no catch-up burst on resume
   else { accumulator += frameTime; advanceSky(frameTime); }
-  if (game.quit && game.paused) { sky.clock += frameTime; if (!game.workshop) updateTitleCamera(now); }    // the title: clouds drift and the camera roams
+  if (game.quit && game.paused) { sky.clock += frameTime; if (!game.workshop) (CAMP.titleCamera || updateTitleCamera)(now); }    // the title: clouds drift and the camera roams
   updateFpsMeter(realSeconds);
   pollPad(); padMenuTick(frameTime);
 
@@ -9239,6 +9523,7 @@ function frameBody(frameTime, realSeconds, now, draw) {
     accumulator -= FIXED_STEP;
   }
 
+  if (CAMP.frame) CAMP.frame(frameTime, now);
   updateHud(hudInfo.forwardSpeed, hudInfo.gas);
   updateAiSound();
   updateBikeLights();
@@ -9310,7 +9595,7 @@ function botControls() {
   const c = BOT.auto ? botAutoControls() : BOT.controls, g = c.gas ? 1 : 0, b = c.brake ? 1 : 0;
   return { gas: !!c.gas, brake: !!c.brake, gasAmt: c.gasAmt != null ? c.gasAmt : g, brakeAmt: c.brakeAmt != null ? c.brakeAmt : b, kGas: g, kBrake: b, rearBrake: c.rearBrake || 0,
     steer: clamp(c.steer || 0, -1, 1), bodyLean: c.bodyLean || 0, glideTilt: c.glideTilt || 0, analog: true, pitchUp: !!c.pitchUp, pitchDown: !!c.pitchDown,
-    fire: !!c.fire, gun1: !!c.gun1, gun2: !!c.gun2, gun3: !!c.gun3 };
+    jet: c.jet || 0, fire: !!c.fire, gun1: !!c.gun1, gun2: !!c.gun2, gun3: !!c.gun3 };
 }
 if (/[?&]bot=1/.test(location.search) || window.__BOT) {
   BOT.on = true;
