@@ -2,6 +2,11 @@ MOTO HUNTER - CHANGE LOG
 Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
+v4.5.5
+- Moga controllers in Firefox on Linux: X and Y are no longer swapped, the triggers work the gas and brake without swinging the camera, and the right stick moves the camera instead of the throttle.
+- SET UP CONTROLLER also copes with controllers whose right stick the browser mistakes for the triggers.
+- Triggers are now truly gradual on every controller, the Xbox 360 one included: half a pull is half the throttle or brake. Before, some browsers gave full throttle from a light touch.
+
 v4.5.4
 - Music: a new Kick drum slider in the Sound menu tames the kick in the six soundtrack songs without touching the bass line. It only dips the kick's punch (about 60 to 140 Hz) for the instant each kick hits, so bass notes between hits play as mixed. 100% is the mix as made.
 - Phones and tablets start at 100% (unchanged); desktops start at 50%, for real speakers. The setting is remembered per device.

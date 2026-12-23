@@ -1,4 +1,4 @@
-// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.5.4.js | Version 4.5.4 | Built 2026-12-23 11:50 EST (America/New_York) | Author: James Bjarne Kilgus
+// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.5.5.js | Version 4.5.5 | Built 2026-12-23 15:16 EST (America/New_York) | Author: James Bjarne Kilgus
 /* ============================================================================
    3D DIRTBIKE HILLS
 
@@ -88,7 +88,7 @@ const MANUAL_SHIFT_COOLDOWN = 45;  // physics steps
 const CAMP = { obstacles: [], obsVersion: 0 };
 const BOT = { on: false, controls: null, god: false, auto: null, log: [] };
 function botEvent(type, msg) { if (!BOT.on) return; BOT.log.push({ t: Math.round(simTime * 100) / 100, type, msg }); if (BOT.log.length > 3000) BOT.log.shift(); }   // the bot's event log (does nothing in normal play)   // the test interface, see the BOT INTERFACE section near the end
-const GAME_VERSION = '4.5.4';        // shown on the title screen (see the version rule at the top of this file)
+const GAME_VERSION = '4.5.5';        // shown on the title screen (see the version rule at the top of this file)
 const GRAVITY = 0.34;
 const BIKE_MASS = 2.5;             // heavier = engine/brake/drag forces change speed more slowly (more momentum feel)
 const DRIVE_FORCE = 0.22;          // wheel push per step in top gear at peak torque (shorter gears multiply it)
@@ -4137,7 +4137,9 @@ function stickVec(x, y, dead) {                             // radial dead zone,
 //   { a: n, lo, hi }   axis n used as a button, resting at lo and fully pulled at hi (alt: a plain button to use if that axis never moves)
 //   { hat: n, d }      a D-pad squeezed into axis n; d = 0 up, 1 right, 2 down, 3 left
 //   { a: n, s }        (sticks) axis n, times s
+//   { b: n, mid: 1 }   (sticks) button n standing in for an axis: half pressed is the middle
 // Order of preference: what you taught the game with SET UP CONTROLLER, then the browser's own mapping, then the Moga layouts, then as it comes.
+// (One exception: Firefox on Linux calls every pad standard, and gets a Moga wrong. Those are caught first.)
 let padLayouts = {};                                       // taught layouts, by controller name
 try { padLayouts = JSON.parse(loadSetting('padLayouts', '{}')) || {}; } catch (e) { padLayouts = {}; }
 const PAD_PLAIN = { kind: 'plain', btn: PAD_NAMES.map((_, i) => ({ b: i })), ax: [0, 1, 2, 3].map(a => ({ a, s: 1 })) };
@@ -4147,6 +4149,15 @@ function mogaLayout(gp) {
   const model = (ids[1] || '').padStart(4, '0') + ':' + (ids[2] || '').padStart(4, '0');
   if (!/moga/.test(id) && !['20d6:0dad', '20d6:6271', '20d6:89e5', '24c6:891a', '24c6:891b', '24c6:892a', '24c6:892b'].includes(model)) return null;
   if (/Android/.test(ua)) return null;                      // Android names the buttons itself
+  if (gp.mapping === 'standard') {
+    // Firefox on Linux names buttons after the kernel's codes. On a Moga that swaps X and Y, and the right stick's two axes are taken for the
+    // triggers, so it moves buttons 6 and 7; the real triggers are left over as the last two axes. (An axis count of 8 gives it away.)
+    if (!/^[0-9a-f]{1,4}-[0-9a-f]{1,4}-/.test(id) || gp.axes.length < 8) return null;
+    const btn = PAD_NAMES.map((_, i) => ({ b: i }));
+    btn[2] = { b: 3 }; btn[3] = { b: 2 }; btn[6] = { a: 7, lo: -1, hi: 1 }; btn[7] = { a: 6, lo: -1, hi: 1 };
+    if (model.startsWith('20d6')) btn[8] = { b: 17 };        // these send Select as a "back" key, listed after the usual 17
+    return { kind: 'moga', btn, ax: [{ a: 0, s: 1 }, { a: 1, s: 1 }, { b: 6, mid: 1, s: 1 }, { b: 7, mid: 1, s: 1 }] };
+  }
   const linux = /Linux|X11|CrOS/.test(ua), mac = /Mac/.test(ua);
   // A B X Y LB RB, Back Start L-Stick R-Stick Guide: with gaps in the numbering, or packed together
   const at = n >= 15 ? [0, 1, 3, 4, 6, 7, 10, 11, 13, 14, 12] : linux ? [0, 1, 2, 3, 4, 5, 9, 6, 7, 8] : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
@@ -4162,9 +4173,9 @@ function mogaLayout(gp) {
 function padLayoutFor(gp) {
   const own = padLayouts[gp.id];
   if (own && Array.isArray(own.btn) && Array.isArray(own.ax)) return own;
-  return gp.mapping === 'standard' ? PAD_PLAIN : mogaLayout(gp) || PAD_PLAIN;
+  return mogaLayout(gp) || PAD_PLAIN;
 }
-const rawBtn = (gp, i) => { const b = gp.buttons[i]; return b ? Math.max(b.value || 0, b.pressed ? 1 : 0) : 0; };
+const rawBtn = (gp, i) => { const b = gp.buttons[i]; return b ? b.value || (b.pressed ? 1 : 0) : 0; };      // (value first: a trigger counts as "pressed" from a light touch, which used to give full throttle)
 function hatPoints(v, d) {                                  // a D-pad axis runs clockwise from -1 (up) in 8 steps to 1 (up-left); past 1 = let go
   if (v === 0 || v < -1.05 || v > 1.05) return 0;           // exactly 0 is an axis the browser has no reading for yet
   const away = Math.abs(Math.round((v + 1) * 3.5) - d * 2);
@@ -4178,10 +4189,24 @@ function padSource(p, gp, src) {
   if (!p.moved[n]) return src.alt !== undefined ? rawBtn(gp, src.alt) : 0;      // an axis reads 0 until its first report, which on a trigger would be half throttle
   return clamp((v - src.lo) / (src.hi - src.lo), 0, 1);
 }
+// A stick axis that the browser shows as trigger button n (Firefox on Linux). Some Mogas also click a real button when a trigger is pulled, and the
+// browser writes that click (exactly 1, then 0 when let go) over the same button n: the camera would swing with every pull of the gas or brake.
+// So a sudden jump to 1 or 0 only counts as the stick when that trigger is at rest; otherwise the stick stays where it last was.
+function midStick(p, gp, n) {
+  const now = performance.now(), v = rawBtn(gp, n);
+  const m = p.mid[n] || (p.mid[n] = { raw: 0, val: 0.5, t: now, settled: true, pulled: -1e9 });
+  if (padSource(p, gp, p.layout.btn[n]) > 0.02) m.pulled = now;
+  if (v !== m.raw) { m.raw = v; m.t = now; m.settled = (v > 0 && v < 1) || Math.abs(v - m.val) < 0.2; if (m.settled) m.val = v; }
+  if (!m.settled) {
+    if (m.pulled > m.t - 150) m.settled = true;             // the trigger's click
+    else if (now - m.t > 100) { m.val = v; m.settled = true; }
+  }
+  return m.val * 2 - 1;
+}
 const padStates = {};                                      // every connected controller, by its slot: where its buttons and sticks are now, in our order
 function readPad(gp) {
   let p = padStates[gp.index];
-  if (!p || p.id !== gp.id) p = padStates[gp.index] = { id: gp.id, moved: [], btn: new Array(17).fill(0), axes: [0, 0, 0, 0], ref: null, touched: false, layout: PAD_PLAIN };
+  if (!p || p.id !== gp.id) p = padStates[gp.index] = { id: gp.id, moved: [], mid: {}, btn: new Array(17).fill(0), axes: [0, 0, 0, 0], ref: null, touched: false, layout: PAD_PLAIN };
   gp.axes.forEach((v, i) => { if (v !== 0) p.moved[i] = true; });
   p.layout = padLayoutFor(gp);
   p.touched = false;                                       // true in the frame a button goes down or a stick is pushed (judged by movement: some pads rest an axis at -1)
@@ -4191,7 +4216,10 @@ function readPad(gp) {
     if (v >= 0.5 && p.btn[i] < 0.5) p.touched = true;
     p.btn[i] = v;
   }
-  for (let i = 0; i < 4; i++) { const src = p.layout.ax[i]; p.axes[i] = src ? (gp.axes[src.a] || 0) * src.s : 0; }
+  for (let i = 0; i < 4; i++) {
+    const src = p.layout.ax[i];
+    p.axes[i] = !src ? 0 : (src.mid ? midStick(p, gp, src.b) : gp.axes[src.a] || 0) * src.s;
+  }
   if (!p.ref) p.ref = [...p.axes];
   else if (p.axes.some((v, i) => Math.abs(v - p.ref[i]) > 0.5)) { p.touched = true; p.ref = [...p.axes]; }
 }
@@ -4246,24 +4274,21 @@ function padSetupTick(list) {
   const s = padSetup, now = performance.now();
   for (const gp of list) {
     if (s.slot >= 0 && gp.index !== s.slot) continue;
-    const btn = gp.buttons.map((_, i) => rawBtn(gp, i)), axes = [...gp.axes];
-    const r = s.rest[gp.index] || (s.rest[gp.index] = { t: now, last: axes, base: null });
+    const btn = gp.buttons.map((_, i) => rawBtn(gp, i)), axes = [...gp.axes], moved = padStates[gp.index].moved;
+    const r = s.rest[gp.index] || (s.rest[gp.index] = { t: now, last: [...btn, ...axes], base: null });
+    if ([...btn, ...axes].some((v, i) => Math.abs(v - r.last[i]) > 0.04)) { r.t = now; r.last = [...btn, ...axes]; }
+    const still = now - r.t > 150;
     if (!r.base) {                                          // first wait until everything is let go and holds still: that is this step's rest position
-      if (btn.some(v => v >= 0.3) || axes.some((v, i) => Math.abs(v - r.last[i]) > 0.04)) { r.t = now; r.last = axes; }
-      if (now - r.t > 150) r.base = axes;
+      if (still && !btn.some(v => v >= 0.7)) { r.base = { btn, axes, fresh: axes.map((_, i) => !moved[i]) }; r.top = [...btn]; r.min = [...axes]; r.max = [...axes]; }      // (a stick posing as a button rests half pressed)
       continue;
     }
     // Follow the press to its furthest point; it counts once it is let go
-    const p = r.peak || (r.peak = { btn: btn.map(() => 0), axes: [...r.base] });
-    btn.forEach((v, i) => { p.btn[i] = Math.max(p.btn[i], v); });
-    axes.forEach((v, i) => { if (Math.abs(v - r.base[i]) > Math.abs(p.axes[i] - r.base[i])) p.axes[i] = v; });
-    const src = padSetupPick(PAD_STEPS[s.step][1], r.base, p);
+    btn.forEach((v, i) => { r.top[i] = Math.max(r.top[i], v); });
+    axes.forEach((v, i) => { r.min[i] = Math.min(r.min[i], v); r.max[i] = Math.max(r.max[i], v); });
+    const slot = PAD_STEPS[s.step][1], src = padSetupPick(slot, r, btn, axes, still);
     if (!src) continue;
-    const n = src.hat !== undefined ? src.hat : src.a;
-    const held = src.b !== undefined ? btn[src.b] >= 0.3 : Math.abs(axes[n] - r.base[n]) > 0.5 * Math.abs(p.axes[n] - r.base[n]);
-    if (held) continue;
     s.slot = gp.index; s.id = gp.id;
-    const slot = PAD_STEPS[s.step][1], key = padInputKey(src);
+    const key = padInputKey(src);
     const taken = PAD_STEPS.slice(0, s.step).find(([, o]) => { const u = typeof o === 'number' ? s.layout.btn[o] : s.layout.ax[+o.slice(2)]; return u && padInputKey(u) === key; });
     if (taken) { s.note = 'That one is already used for: ' + taken[0]; s.rest = {}; renderPadSetup(); return; }
     if (typeof slot === 'number') s.layout.btn[slot] = src; else s.layout.ax[+slot.slice(2)] = src;
@@ -4271,18 +4296,30 @@ function padSetupTick(list) {
     return;
   }
 }
-// Which input moved in this step? Sticks must be an axis, triggers are better as one (half a pull = half the throttle), everything else is a button if it can be
-function padSetupPick(slot, base, peak) {
-  const b = peak.btn.findIndex(v => v >= 0.5);
-  if (slot >= 12 && slot <= 15 && b < 0) {                  // a D-pad on one axis rests beyond 1, and any direction brings it back inside
-    const hat = base.findIndex((v, i) => Math.abs(v) > 1.05 && Math.abs(peak.axes[i]) <= 1.05);
-    if (hat >= 0) return { hat, d: Math.round((peak.axes[hat] + 1) * 3.5 / 2) % 4 };
-  }
+// Which input was moved in this step, and has it been let go again? (null = not yet)
+// Sticks are an axis if they can be, triggers too (half a pull = half the throttle), and everything else is a button if it can be
+function padSetupPick(slot, r, btn, axes, still) {
+  const stick = typeof slot !== 'number', trigger = slot === 6 || slot === 7, base = r.base;
+  let b = -1, press = stick ? 0.35 : 0.6;
+  r.top.forEach((v, i) => { if (v - base.btn[i] > press) { b = i; press = v - base.btn[i]; } });
   let a = -1, far = 0.55;
-  base.forEach((v, i) => { const d = Math.abs(peak.axes[i] - v); if (Math.abs(v) <= 1.05 && d > far) { a = i; far = d; } });
-  if (typeof slot !== 'number') return a >= 0 ? { a, s: Math.sign(peak.axes[a] - base[a]) } : null;
-  if (b >= 0 && !((slot === 6 || slot === 7) && a >= 0)) return { b };
-  return a >= 0 ? { a, lo: +base[a].toFixed(3), hi: +peak.axes[a].toFixed(3) } : null;
+  base.axes.forEach((v, i) => { const d = Math.max(r.max[i] - v, v - r.min[i]); if (Math.abs(v) <= 1.05 && d > far) { a = i; far = d; } });
+  if (slot >= 12 && slot <= 15 && b < 0) {                  // a D-pad on one axis rests beyond 1, and any direction brings it back inside
+    const hat = base.axes.findIndex((v, i) => v > 1.05 && r.min[i] <= 1.05);
+    if (hat >= 0) return axes[hat] > 1.05 ? { hat, d: Math.round((r.min[hat] + 1) * 3.5 / 2) % 4 } : null;
+  }
+  if (a >= 0 && (stick || trigger || b < 0)) {
+    const v = axes[a];
+    if (!stick && base.fresh[a]) {                          // an axis the browser had no reading for (0) until now: rest is where it comes back to
+      if (v <= -0.9 && r.max[a] > 0) return { a, lo: -1, hi: +r.max[a].toFixed(3) };
+      if (!still || Math.abs(v) > 0.1) return null;
+    }
+    const end = r.max[a] - base.axes[a] > base.axes[a] - r.min[a] ? r.max[a] : r.min[a];
+    if (Math.abs(v - base.axes[a]) > 0.5 * Math.abs(end - base.axes[a])) return null;
+    return stick ? { a, s: Math.sign(end - base.axes[a]) } : { a, lo: +base.axes[a].toFixed(3), hi: +end.toFixed(3) };
+  }
+  if (b < 0 || btn[b] >= (stick ? 0.75 : 0.3)) return null;
+  return stick ? { b, mid: 1, s: 1 } : { b };
 }
 function renderPadSetup() {
   const on = padSetupOn() && !!padSetup;
@@ -4307,7 +4344,7 @@ function showPadStatus() {
     const layout = padStates[pad.slot].layout, held = PAD_NAMES.filter((_, i) => pad.btn[i] >= 0.5);
     const gp = [...navigator.getGamepads()].find(g => g && g.index === pad.slot);
     text = 'Controller: ' + pad.id + '. ' + (layout.kind === 'own' ? 'Buttons read the way you set them up.' : layout.kind === 'moga' ? 'Recognized as a Moga.'
-      : gp && gp.mapping === 'standard' ? 'Recognized by your browser.' : "Your browser doesn't know this one, so its buttons may be mixed up: use SET UP CONTROLLER.") + (held.length ? ' You are pressing: ' + held.join(', ') : '');
+      : gp && gp.mapping === 'standard' ? 'Recognized by your browser. If its buttons are still mixed up, use SET UP CONTROLLER.' : "Your browser doesn't know this one, so its buttons may be mixed up: use SET UP CONTROLLER.") + (held.length ? ' You are pressing: ' + held.join(', ') : '');
   }
   if (text !== padStatusText) st.textContent = padStatusText = text;
 }
