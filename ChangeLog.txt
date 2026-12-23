@@ -2,6 +2,14 @@ MOTO HUNTER - CHANGE LOG
 Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
+v4.5.6
+- New: DIAGNOSTICS, in the pause menu and under Settings. It keeps the last minute of frame times, what each part of the game cost, stutters with their likely cause, errors, and checks for things that should never happen (a bike under the ground, broken numbers, memory that keeps growing). COPY REPORT puts all of it on the clipboard to paste in a chat; SAVE REPORT FILE adds pictures.
+- F8 marks the moment something looks wrong: a picture plus the state of the game. On a phone, pause and use MARK THIS MOMENT.
+- F3 shows live numbers while you ride: speed, then the ride and riders, then the controller, then off.
+- TEST CONTROLLER shows every raw button and axis, what the game makes of each, and a log of your moves, with a warning when one move reaches two controls.
+- RUN BENCHMARK rides seven fixed routes with every frame timed to the end, measures what each graphics feature costs, and compares with your last run. Also from the address: ?benchmark=1.
+- All of it lives in the new diagnostics folder and hooks into the game from outside.
+
 v4.5.5
 - Moga controllers in Firefox on Linux: X and Y are no longer swapped, the triggers work the gas and brake without swinging the camera, and the right stick moves the camera instead of the throttle.
 - SET UP CONTROLLER also copes with controllers whose right stick the browser mistakes for the triggers.
