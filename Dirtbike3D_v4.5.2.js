@@ -58,18 +58,19 @@ const TOP_GEAR = 6;
 
 // The two bikes. Everything that differs between them lives here: power, gearbox, suspension travel, wheel size and engine sound.
 // (powerScale multiplies the power slider; travelScale scales how far the suspension can compress while keeping the same
-// force at full compression, so it is shorter and stiffer, not just bottoming out; sound.sub = the second, deeper pulse.)
+// force at full compression, so it is shorter and stiffer, not just bottoming out; sound.sub = the second, deeper pulse;
+// grunt = extra torque at low and middle revs, gone by the redline: it pulls harder up hills without a higher top speed.)
 const BIKES = {
   b125: {
     id: 'b125', name: '125cc 2-Stroke',
-    powerScale: 1, gears: 6, gearMph: [0, 22, 34, 47, 60, 74, 88],
+    powerScale: 1, grunt: 0.12, gears: 6, gearMph: [0, 22, 34, 47, 60, 74, 88],
     wheelRadius: 0.55, restLength: 0.65, travelScale: 1, tachMax: 9,
     susp: { travel: 0.55, front: { share: 0.46, lr0: 1.0, lr1: 1.0, sag: 0.30, zc: 0.45, zr: 2.2, qc: 0.5, qr: 4 }, rear: { share: 0.54, lr0: 3.1, lr1: 2.5, sag: 0.33, zc: 0.45, zr: 2.2, qc: 0.5, qr: 4 } },       // tachMax: the dial's top number (thousands of rpm)
     sound: { sub: 1, pitch: 1, bright: 1, lowCut: 20, level: 1 }, light: { spot: 0xfff0d8, lens: 0xfff2cc, beam: [1.0, 0.93, 0.78] },     // two pulses per cycle, deep
   },
   b80: {
     id: 'b80', name: '80cc 4-Stroke',
-    powerScale: 0.32, gears: 3, gearMph: [0, 24, 50, 88],
+    powerScale: 0.32, grunt: 0.6, gears: 3, gearMph: [0, 24, 50, 88],
     wheelRadius: 0.49, restLength: 0.372, travelScale: 0.5, tachMax: 7,
     susp: { travel: 0.30, front: { share: 0.46, lr0: 1.0, lr1: 1.0, sag: 0.30, zc: 0.45, zr: 2.2, qc: 0.5, qr: 4 }, rear: { share: 0.54, lr0: 3.0, lr1: 2.5, sag: 0.33, zc: 0.45, zr: 2.2, qc: 0.5, qr: 4 } },   // the limiter is at 7,000           // wheels about 3 inches smaller, half the suspension travel
     sound: { sub: 0, pitch: 1.35, bright: 1.25, lowCut: 140, level: 0.8 }, light: { spot: 0xffd23a, lens: 0xffc82a, beam: [1.0, 0.8, 0.25] },   // a clearly yellow lamp   // a single pulse, higher and thinner
@@ -78,6 +79,7 @@ const BIKES = {
 const BIKE_LIST = [BIKES.b125, BIKES.b80];
 const AUTO_UPSHIFT_RPM = 8000;      // just past the power peak (about 7,850 rpm)
 const AUTO_DOWNSHIFT_RPM = 3400;
+const CLUTCH_RPM = 4200;            // flat out from low speed the clutch slips and holds the engine about here, where it pulls hard
 const AUTO_SHIFT_COOLDOWN = 18;    // physics steps
 const MANUAL_SHIFT_COOLDOWN = 45;  // physics steps
 
@@ -2902,9 +2904,9 @@ function disposeBikeModel(model) {
    ========================================================================== */
 
 // Engine torque, as a fraction of peak torque, at every rpm. Strong low down, flat and
-// healthy through the midrange (peak at 5,500) and tapering toward the redline.
+// healthy through the midrange (peak around 5,000) and tapering toward the redline.
 const TORQUE_CURVE = [
-  [1500, 0.66], [2500, 0.78], [3500, 0.90], [4500, 0.98], [5500, 1.00],
+  [1500, 0.76], [2500, 0.88], [3500, 0.97], [4500, 1.00], [5500, 1.00],
   [6500, 0.99], [7500, 0.94], [8000, 0.89], [8500, 0.81], [9000, 0.70],
 ];
 
@@ -2925,6 +2927,15 @@ function getEngineTorqueFactor(rpm) {
   const t = (rpm - x0) / h;
   const t2 = t * t, t3 = t2 * t;
   return (2 * t3 - 3 * t2 + 1) * y0 + (t3 - 2 * t2 + t) * h * m0 + (-2 * t3 + 3 * t2) * y1 + (t3 - t2) * h * m1;
+}
+
+// Push at the rear wheel in a gear: torque x gearing x the power slider. A shorter gear (lower top speed) multiplies it, like a real gearbox
+function getWheelDrive(bike, setup, gear, rpm) {
+  const grunt = 1 + (bike.grunt || 0) * (1 - smoothstep01((rpm - 4500) / (REDLINE_RPM - 4500)));
+  return DRIVE_FORCE * getEngineTorqueFactor(rpm) * grunt * setup.power * bike.powerScale * setup.gearRatio * (bike.gearMph[bike.gears] / bike.gearMph[gear]) / BIKE_MASS;
+}
+function getGearRpm(bike, setup, gear, mph) {
+  return IDLE_RPM + mph / (bike.gearMph[gear] / setup.gearRatio) * (REDLINE_RPM - IDLE_RPM);
 }
 
 // Power is torque x rpm. It peaks later than torque does (around 8,000 rpm with this curve).
@@ -5891,13 +5902,12 @@ function solveWheelPhysics(rider, mountWorld, prevComp, isRear, gas, brake, forw
     let longForce = 0, aLong = 0;                     // aLong: how hard the bike is being sped up (+) or slowed (-), for the front-wheel torque
     if (isRear) state.wheelSlip = 0;
     if (isRear && gas) {
-      const torque = getEngineTorqueFactor(state.rpm);
-      const gearPush = setup.gearRatio * (state.bike.gearMph[state.bike.gears] / state.bike.gearMph[state.gear]);
       // Rev limiter: once the wheels are turning the engine as fast as the limiter allows in this gear, the drive cuts out,
       // however much power there is, so the top speed in a gear is set by the gearing and not by the power slider
       const gearTopMph = state.bike.gearMph[state.gear] / setup.gearRatio;
       const limiter = clamp((1 - Math.max(0, forwardSpeed * MPH_PER_UNIT) / gearTopMph) / 0.03, 0, 1);
-      const engineDrive = DRIVE_FORCE * torque * limiter * setup.power * state.bike.powerScale * gearPush / BIKE_MASS;
+      const engineDrive = getWheelDrive(state.bike, setup, state.gear, state.rpm) * limiter;
+      state.climb = slopeForward.y;                              // how steep the ground is ahead, for the automatic gearbox
 
       const maxDrive = grip.staticMu * normalLoad * 0.72 / BIKE_MASS;
       // Past the tyres' grip the rear wheel spins. Extra power above the 200% default still helps a little
@@ -6107,17 +6117,24 @@ function updateDrivetrain(rider, controls, forwardSpeed, rearRes, frontRes) {
     // Higher gearRatio = shorter gears (lower top speed per gear, higher RPM at the same MPH)
     const gearMax = state.bike.gearMph[state.gear] / rider.setup.gearRatio;
     const targetRpm = IDLE_RPM + (currentMph / gearMax) * (REDLINE_RPM - IDLE_RPM);
-    // Allow slight clutch slip/rev rise when pinning throttle at low speed
-    const slipBoost = (gas && targetRpm < 3200) ? (3200 - targetRpm) * 0.35 : 0;
+    const wheelRpm = Math.min(targetRpm, state.rpm);
+    // Pinning the throttle at low speed slips the clutch, so the engine revs up to where it has torque instead of bogging down
+    const slipBoost = (gas && targetRpm < CLUTCH_RPM) ? (CLUTCH_RPM - targetRpm) * 0.8 * (state.gear === 1 ? 1 : 0.5) : 0;
     state.rpm += ((targetRpm + slipBoost) - state.rpm) * gainPerStep(state.startTimer > 0 ? 0.05 : 0.25);   // slow spool-up right after a start
     if (gas && state.wheelSlip > 0) state.rpm += (REDLINE_RPM * 0.96 - state.rpm) * gainPerStep(0.12 * state.wheelSlip);   // a spinning tyre lets the engine rev out
 
     // Smart auto-shift (unless the rider just shifted manually)
     if (state.shiftCooldown === 0) {
-      if (gas && state.rpm > AUTO_UPSHIFT_RPM && state.gear < state.bike.gears) {
-        state.gear++;
-        state.shiftCooldown = stepsFor(AUTO_SHIFT_COOLDOWN);
-      } else if (state.rpm < AUTO_DOWNSHIFT_RPM && state.gear > 1) {
+      // On a climb the gearbox stays in the gear that can hold the hill: no change up into a gear too weak for it, and a change down as soon as this one is
+      const bike = state.bike, setup = rider.setup, hill = GRAVITY * Math.max(0, state.climb || 0) + ROLLING_RESISTANCE / BIKE_MASS;
+      const holds = gear => getWheelDrive(bike, setup, gear, getGearRpm(bike, setup, gear, currentMph)) > hill * 1.08;
+      if (gas && state.rpm > AUTO_UPSHIFT_RPM && state.gear < bike.gears) {
+        if (state.climb < 0.06 || holds(state.gear + 1)) {
+          state.gear++;
+          state.shiftCooldown = stepsFor(AUTO_SHIFT_COOLDOWN);
+        }
+      } else if (state.gear > 1 && (wheelRpm < AUTO_DOWNSHIFT_RPM ||
+        gas && state.climb > 0.06 && !holds(state.gear) && getGearRpm(bike, setup, state.gear - 1, currentMph) < AUTO_UPSHIFT_RPM - 400)) {
         state.gear--;
         state.shiftCooldown = stepsFor(AUTO_SHIFT_COOLDOWN);
       }

@@ -306,22 +306,43 @@
   }
   const go = (x, z, v, o) => ({ x, z, v, o });
   const BRAINS = CAMP.BRAINS = {
-    // fight: approach, then one of several passes, then break away. Hurt riders jink and drop back
+    // fight: come in, pick one move out of several, then break away in a straight line. Nobody rides rings round you: a rider that has swept more than
+    // about 140 degrees round its target leaves, and a rider waiting its turn picks a spot and sits there.
     fight(r) {
       const ai = r.ai, s = r.state, f = pickFoe(r), T = ai.tac; if (!f) return go(s.pos.x + Math.sin(s.yaw) * 60, s.pos.z + Math.cos(s.yaw) * 60, 30);
-      const p = foePos(f), v = foeVel(f), fs = Math.hypot(v.x, v.z) * K, d = dist2(p, s.pos), set = (n, t) => { T.n = n; T.t = t; T.side = rnd() < 0.5 ? 1 : -1; };
-      const fy = fs > 12 ? Math.atan2(v.x, v.z) : Math.atan2(p.x - s.pos.x, p.z - s.pos.z), fx = Math.sin(fy), fz = Math.cos(fy); T.t -= DT; if (ai.rest > 0) ai.rest -= DT; const top = ai.top;
-      if (ai.hurtT > 0) { ai.hurtT -= DT; const b = ai.hurtBy && ai.hurtBy.state ? ai.hurtBy.state.pos : p, a = Math.atan2(s.pos.x - b.x, s.pos.z - b.z) + T.side * 1.15 + Math.sin(simTime * 5 + r.id) * 0.5; if (r.health < r.maxHealth * 0.4 && !ai.fled) { ai.fled = true; ai.rest = 7; set('extend', 4); } if (T.n !== 'extend') return go(s.pos.x + Math.sin(a) * 60, s.pos.z + Math.cos(a) * 60, top); }
-      if (f.isThing || f.isTruck) { if (T.n !== 'extend' && d < 24) set('extend', 2.6 + rnd() * 1.5); if (T.n === 'extend') { if (T.t <= 0 || d > 150) set('approach', 0); const a = Math.atan2(s.pos.x - p.x, s.pos.z - p.z) + T.side * 0.5; return go(s.pos.x + Math.sin(a) * 80, s.pos.z + Math.cos(a) * 80, top); } return go(p.x + v.x * K * 0.6, p.z + v.z * K * 0.6, d > 90 ? top : Math.max(46, fs + 14)); }
-      if (T.n === 'extend') { if (T.t <= 0) set('approach', 0); const a = (T.a === undefined ? s.yaw : T.a) + T.side * 0.2; return go(s.pos.x + Math.sin(a) * 80, s.pos.z + Math.cos(a) * 80, top); }
-      if (d > 135) { if (T.n !== 'approach') set('approach', 0); const l = Math.min(1.8, d / 110); return go(p.x + v.x * K * l + T.side * fz * 20, p.z + v.z * K * l - T.side * fx * 20, Math.max(top, fs + 14)); }
-      if (!ai.press && !ai.ally) { if (T.n !== 'hold') set('hold', 4); const a = Math.atan2(s.pos.x - p.x, s.pos.z - p.z) + T.side * 0.55, R = 72 + ((ai.ring || 0) % 3) * 20; return go(p.x + Math.sin(a) * R + v.x * K * 0.8, p.z + Math.cos(a) * R + v.z * K * 0.8, Math.max(48, fs * 0.95 + 6)); }
-      if (T.n === 'approach' || T.n === 'hold') { const q = rnd(); set(fs > 42 ? (q < 0.45 ? 'tail' : q < 0.85 ? 'flank' : 'cut') : q < 0.75 ? 'strafe' : 'flank', 6 + rnd() * 3); }
-      const done = () => { set('extend', 2.2 + rnd() * 1.6); T.a = s.yaw + (rnd() - 0.5) * 0.9; ai.rest = 3 + rnd() * 4; };
-      if (T.n === 'tail') { if (T.t <= 0) done(); const x = p.x - fx * 27 + fz * T.side * 7, z = p.z - fz * 27 - fx * T.side * 7, along = (x - s.pos.x) * fx + (z - s.pos.z) * fz; return go(x + v.x * K * 0.5 + fx * 12, z + v.z * K * 0.5 + fz * 12, clamp(fs + along * 0.8, 24, top * 1.06)); }
-      if (T.n === 'flank') { if (T.t <= 0) done(); const w = T.t < 2 ? 2.4 : 13, x = p.x + fx * 5 + fz * T.side * w, z = p.z + fz * 5 - fx * T.side * w, along = (x - s.pos.x) * fx + (z - s.pos.z) * fz; return go(x + v.x * K * 0.45 + fx * 8, z + v.z * K * 0.45 + fz * 8, clamp(fs + along * 1.1, 20, top * 1.08), { side: 1 }); }
-      if (T.n === 'cut') { if (T.t <= 0) done(); const x = p.x + fx * 38 + fz * T.side * 5, z = p.z + fz * 38 - fx * T.side * 5, along = (x - s.pos.x) * fx + (z - s.pos.z) * fz; return go(x + fx * 20, z + fz * 20, clamp(fs + along * 1.0, 20, top * 1.1), { back: 1 }); }
-      const px = Math.cos(Math.atan2(p.x - s.pos.x, p.z - s.pos.z)), pz = -Math.sin(Math.atan2(p.x - s.pos.x, p.z - s.pos.z)); if (d < 20 || T.t <= 0) done(); return go(p.x + v.x * K * d / 130 + px * T.side * 8, p.z + v.z * K * d / 130 + pz * T.side * 8, 84);
+      const p = foePos(f), v = foeVel(f), fs = Math.hypot(v.x, v.z) * K, d = dist2(p, s.pos), set = (n, t) => { T.n = n; T.t = t; T.side = rnd() < 0.5 ? 1 : -1; T.sweep = 0; };
+      const away = Math.atan2(s.pos.x - p.x, s.pos.z - p.z), fy = fs > 12 ? Math.atan2(v.x, v.z) : wrapAngle(away + Math.PI), fx = Math.sin(fy), fz = Math.cos(fy), top = ai.top; T.t -= DT; if (ai.rest > 0) ai.rest -= DT;
+      const leave = (t = 1.8 + rnd() * 1.4) => { set('extend', t); T.a = s.yaw + (rnd() - 0.5) * 0.5; ai.rest = 3 + rnd() * 4; }, heading = (a, w = 80) => [s.pos.x + Math.sin(a) * w, s.pos.z + Math.cos(a) * w];
+      if (f.isThing || f.isTruck) { if (T.n !== 'extend' && d < 24) set('extend', 2.6 + rnd() * 1.5); if (T.n === 'extend') { if (T.t <= 0 || d > 150) set('approach', 0); return go(...heading(away + T.side * 0.5), top); } return go(p.x + v.x * K * 0.6, p.z + v.z * K * 0.6, d > 90 ? top : Math.max(46, fs + 14)); }
+      // how far round the target it has gone while close; out it goes before that turns into a circle
+      if (T.brg !== undefined && d < 125) T.sweep = (T.sweep || 0) * (1 - DT * 0.12) + wrapAngle(away - T.brg); T.brg = away;
+      if (Math.abs(T.sweep || 0) > 2.4 && T.n !== 'extend' && T.n !== 'flee') { leave(2.4 + rnd()); T.a = away + (rnd() - 0.5) * 0.5; }
+      if (ai.hurtT > 0) {                                                // hit: some duck and carry on, some swerve, and a badly hurt one runs for it
+        if (!ai.jink) ai.jink = 1 + Math.floor(rnd() * 3); ai.hurtT -= DT; if (ai.hurtT <= 0) ai.jink = 0; if (r.health < r.maxHealth * 0.4 && !ai.fled) { ai.fled = true; ai.rest = 7; set('flee', 5 + rnd() * 2); }
+        if (ai.jink > 1 && T.n !== 'extend' && T.n !== 'flee') return go(...heading(s.yaw + Math.sin(simTime * (ai.jink === 2 ? 5 : 3) + r.id) * 0.7, 40), top);
+      } else ai.jink = 0;
+      if (T.n === 'extend') { if (T.t <= 0 || d > 190) set('approach', 0); else return go(...heading(T.a === undefined ? s.yaw : T.a), top); }
+      if (T.n === 'flee') {                                              // runs from you with a gentle weave, shooting backwards: chase it
+        if (T.t <= 0 || d > 200) set('approach', 0); else { if (T.a === undefined || T.fresh !== T.n) { T.fresh = T.n; T.a = away; } T.a += wrapAngle(away - T.a) * Math.min(1, DT * 0.5); return go(...heading(T.a + Math.sin(simTime * 1.3 + r.id) * 0.3), clamp(fs * 0.9 + 8, 52, top), { back: 1 }); } }
+      if (T.n !== 'flee') T.fresh = null;
+      if (d > 150) { if (T.n !== 'approach') set('approach', 0); const l = Math.min(1.8, d / 110); return go(p.x + v.x * K * l + T.side * fz * 20, p.z + v.z * K * l - T.side * fx * 20, Math.max(top, fs + 14)); }
+      if (!ai.press && !ai.ally) {                                       // not its turn: keep pace out on one side of a moving target, or park on a spot and take a shot now and then
+        if (T.n !== 'hold' || T.t <= 0) { set('hold', 4 + rnd() * 4); T.a = away + (rnd() - 0.5) * 0.9; T.R = 78 + rnd() * 40; T.there = false; }
+        const x = p.x + Math.sin(T.a) * T.R, z = p.z + Math.cos(T.a) * T.R; if (fs > 25) return go(x + v.x * K, z + v.z * K, clamp(fs + ((x - s.pos.x) * fx + (z - s.pos.z) * fz) * 0.6, 24, top));
+        if (!T.there && Math.hypot(x - s.pos.x, z - s.pos.z) > 16) return go(x, z, 58); T.there = true; return go(p.x, p.z, Math.abs(wrapAngle(away + Math.PI - s.yaw)) > 0.3 ? 14 : 0);
+      }
+      if (T.n === 'approach' || T.n === 'hold') {                        // choose a move that fits how fast the target is going, never the same one twice running
+        const list = fs > 38 ? ['tail', 3, 'flank', 2.5, 'cut', 2, 'charge', 1, 'flee', 1] : ['charge', 4, 'stand', ai.boss ? 1 : 3, 'pass', 2, 'flee', 1.2]; let n, k = 0;
+        do { let q = 0; for (let i = 1; i < list.length; i += 2) q += list[i]; q *= rnd(); for (let i = 0; i < list.length; i += 2) if ((q -= list[i + 1]) <= 0) { n = list[i]; break; } } while (n === T.last && k++ < 6); T.last = n; set(n, n === 'stand' ? 5 + rnd() * 2 : n === 'flee' ? 4 + rnd() * 2 : 5 + rnd() * 3); T.a = undefined;
+      }
+      const along = (x, z) => (x - s.pos.x) * fx + (z - s.pos.z) * fz, facing = f.state ? Math.abs(wrapAngle(away - f.state.yaw)) : 3;      // facing: 0 = right in front of the target's bike
+      if (T.t <= 0 || (T.n === 'tail' || T.n === 'flank' || T.n === 'cut') && fs < 22) leave();
+      else if (T.n === 'tail') { if (d < 60 && facing < 1) leave(); const x = p.x - fx * 30 + fz * T.side * 7, z = p.z - fz * 30 - fx * T.side * 7; return go(x + v.x * K * 0.5 + fx * 12, z + v.z * K * 0.5 + fz * 12, clamp(fs + along(x, z) * 0.8, 24, top * 1.06)); }
+      else if (T.n === 'flank') { const w = T.t < 2 ? 2.4 : 13, x = p.x + fx * 5 + fz * T.side * w, z = p.z + fz * 5 - fx * T.side * w; return go(x + v.x * K * 0.45 + fx * 8, z + v.z * K * 0.45 + fz * 8, clamp(fs + along(x, z) * 1.1, 20, top * 1.08), { side: 1 }); }
+      else if (T.n === 'cut') { const x = p.x + fx * 42 + fz * T.side * 5, z = p.z + fz * 42 - fx * T.side * 5; return go(x + fx * 20, z + fz * 20, clamp(fs + along(x, z), 20, top * 1.1), { back: 1 }); }
+      else if (T.n === 'stand') { if (d < 26 || facing < 0.5 && T.t < 2) { leave(); return go(...heading(T.a), top); } return d > 78 ? go(p.x, p.z, 66) : go(p.x, p.z, Math.abs(wrapAngle(away + Math.PI - s.yaw)) > 0.3 ? 14 : 0); }      // skids to a stop and shoots from there
+      else { const w = T.n === 'pass' ? 24 : 7; if (d < w + 12) leave(); const a = away + Math.PI; return go(p.x + v.x * K * d / 130 + Math.cos(a) * T.side * w, p.z + v.z * K * d / 130 - Math.sin(a) * T.side * w, T.n === 'pass' ? 96 : 84, T.n === 'pass' ? { side: 1 } : undefined); }
+      return go(...heading(T.a), top);
     },
     // raid: wreck a thing (a truck, a tank). Turns on you if you make them angry
     raid(r) { const ai = r.ai; if (ai.angry > 0) { ai.angry -= DT; if (ai.angry <= 0) ai.foe = null; return BRAINS.fight(r); } if (!foeOk(ai.goal)) { ai.brain = 'fight'; ai.foe = null; return BRAINS.fight(r); } ai.foe = ai.goal; ai.foeT = 99; ai.press = true; if (ai.goal.isTruck) return BRAINS.escortRun(r, ai.goal); return BRAINS.fight(r); },
@@ -424,13 +445,15 @@
 
   // ================================================================ 5. ROADS AND TRUCKS =====================================================
   // a smooth line through a list of [x, z] or [x, z, y] points
+  // height part way between two road points: a curve through both that keeps the slope (m) going, so there is no kink at the joints
+  CAMP.roadY = (a, b, L, t) => { if (a.m === undefined) return a.y + (b.y - a.y) * t; const u = t * t, v = u * t; return (2 * v - 3 * u + 1) * a.y + (v - 2 * u + t) * L * a.m + (3 * u - 2 * v) * b.y + (v - u) * L * b.m; };
   CAMP.Route = class {
     constructor(pts, step = 8) {
       const P = i => pts[clamp(i, 0, pts.length - 1)]; this.p = []; this.len = 0; const has = pts[0].length > 2;
       for (let i = 0; i < pts.length - 1; i++) { const a = P(i - 1), b = P(i), c = P(i + 1), d = P(i + 2), n = Math.max(1, Math.ceil(Math.hypot(c[0] - b[0], c[1] - b[1]) / step)); for (let k = 0; k < n; k++) { const t = k / n, f = j => 0.5 * (2 * b[j] + (c[j] - a[j]) * t + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * t * t + (3 * b[j] - a[j] - 3 * c[j] + d[j]) * t * t * t); this.p.push({ x: f(0), z: f(1), y: has ? b[2] + (c[2] - b[2]) * t : undefined }); } }
       const L = pts[pts.length - 1]; this.p.push({ x: L[0], z: L[1], y: L[2] }); this.p.forEach((q, i) => { q.s = i ? this.p[i - 1].s + Math.hypot(q.x - this.p[i - 1].x, q.z - this.p[i - 1].z) : 0; }); this.len = this.p[this.p.length - 1].s;
     }
-    at(s) { const p = this.p; let a = 0, b = p.length - 2; s = clamp(s, 0, this.len); while (a < b) { const m = (a + b + 1) >> 1; if (p[m].s <= s) a = m; else b = m - 1; } const q = p[a], r = p[a + 1], l = r.s - q.s || 1, t = (s - q.s) / l; return { x: q.x + (r.x - q.x) * t, z: q.z + (r.z - q.z) * t, y: q.y === undefined ? undefined : q.y + (r.y - q.y) * t, tx: (r.x - q.x) / l, tz: (r.z - q.z) / l, s }; }
+    at(s) { const p = this.p; let a = 0, b = p.length - 2; s = clamp(s, 0, this.len); while (a < b) { const m = (a + b + 1) >> 1; if (p[m].s <= s) a = m; else b = m - 1; } const q = p[a], r = p[a + 1], l = r.s - q.s || 1, t = (s - q.s) / l; return { x: q.x + (r.x - q.x) * t, z: q.z + (r.z - q.z) * t, y: q.y === undefined ? undefined : CAMP.roadY(q, r, l, t), tx: (r.x - q.x) / l, tz: (r.z - q.z) / l, s }; }
     near(x, z, hint) { const p = this.p; let bi = 0, bd = 1e18, a = 0, b = p.length; if (hint !== undefined) { const i = p.findIndex(q => q.s >= hint - 40); a = Math.max(0, i); b = Math.min(p.length, a + Math.ceil(260 / Math.max(2, this.len / p.length))); } for (let i = a; i < b; i++) { const d = (p[i].x - x) ** 2 + (p[i].z - z) ** 2; if (d < bd) { bd = d; bi = i; } } let best = { s: p[bi].s, d: Math.sqrt(bd), x: p[bi].x, z: p[bi].z }; for (const i of [bi - 1, bi]) { if (i < 0 || i >= p.length - 1) continue; const q = p[i], r = p[i + 1], dx = r.x - q.x, dz = r.z - q.z, l2 = dx * dx + dz * dz || 1, t = clamp(((x - q.x) * dx + (z - q.z) * dz) / l2, 0, 1), X = q.x + dx * t, Z = q.z + dz * t, d = Math.hypot(X - x, Z - z); if (d <= best.d) best = { s: q.s + Math.sqrt(l2) * t, d, x: X, z: Z }; } return best; }
   };
   // { route, s, speed, hp, team, kind: 'fuel' | 'flat' | 'pickup', len, name, onDeath } : drives the route, stops for roadblocks, can be shot to pieces
@@ -565,7 +588,8 @@
   function endCut() { const C = CAMP.cut; if (!C) return; for (let i = C.i; i < C.shots.length; i++) if (C.shots[i].done && !C.shots[i].ran) { C.shots[i].ran = true; if (i > C.i || C.t < C.shots[i].t) C.shots[i].done(); } CAMP.cut = null; document.body.classList.remove('c-cut'); applyFov(); camSnap = true; camBase = null; if (C.o.done) C.o.done(); }
   CAMP.skipCut = () => { if (!CAMP.cut || CAMP.cut.o.noSkip) return; CAMP.shutUp(); endCut(); };
   CAMP.action = a => { if (!CAMP.cut) return false; if (a === 'fire' || a === 'glider' || a === 'reset') CAMP.skipCut(); return a !== 'mute'; };
-  CAMP.beforePlayer = c => { if (CAMP.cut || (run() && run().over)) { const sp = Math.hypot(player.state.vel.x, player.state.vel.z); if (!(CAMP.cut && CAMP.cut.o.roll)) { c.gas = false; c.gasAmt = 0; c.brake = sp > 1; c.brakeAmt = 0.5; c.steer = 0; c.kGas = c.kBrake = 0; } c.fire = false; c.jet = 0; } };
+  CAMP.beforePlayer = c => { if (CAMP.cut || (run() && run().over)) { const sp = Math.hypot(player.state.vel.x, player.state.vel.z); if (!(CAMP.cut && CAMP.cut.o.roll)) { const s = player.state, fwd = s.vel.x * Math.sin(s.yaw) + s.vel.z * Math.cos(s.yaw); c.gas = false; c.gasAmt = 0; c.brake = fwd > 1; c.brakeAmt = 0.5; c.steer = 0; c.kGas = c.kBrake = 0; if (fwd <= 1 && sp < 4 && s.grounded && !s.crashed && !player.glider.on) s.vel.x = s.vel.z = 0; }      // a foot on the ground: on a hill the bike must not roll away while a scene plays
+      c.fire = false; c.jet = 0; } };
 
   // looped out against a wall: get back on facing the way that is easiest to ride, so the next twist of the throttle is not the same crash again
   const bailDone = endBail;
