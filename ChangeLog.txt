@@ -2,6 +2,11 @@ MOTO HUNTER - CHANGE LOG
 Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
+v4.5.4
+- Music: a new Kick drum slider in the Sound menu tames the kick in the six soundtrack songs without touching the bass line. It only dips the kick's punch (about 60 to 140 Hz) for the instant each kick hits, so bass notes between hits play as mixed. 100% is the mix as made.
+- Phones and tablets start at 100% (unchanged); desktops start at 50%, for real speakers. The setting is remembered per device.
+- Needs the game served over the web (GitHub Pages or a local server); opened straight from disk, the slider is greyed out and the songs play as mixed.
+
 v4.5.3
 - Moga controllers now match the Xbox 360 controller button for button. Outside Xbox mode, browsers hand their buttons over in a different order; the game now recognizes them and puts them right.
 - New: SET UP CONTROLLER on the Controls page. If any controller has its buttons mixed up, press each one when asked and the game remembers it for that controller. RESET TO DEFAULTS forgets it.

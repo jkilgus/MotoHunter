@@ -99,7 +99,7 @@ Versions still being worked on (open pull requests) can be played from the [prev
 ## Files
 
 - `index.html` is the page, with the menus and the on-screen display.
-- `Dirtbike3D_v4.5.3.js` is the game itself: terrain, physics, riders, AI, weapons and the first mission.
+- `Dirtbike3D_v4.5.4.js` is the game itself: terrain, physics, riders, AI, weapons and the first mission.
 - `campaign/` holds the story:
   - `missions.js` is missions 2 to 10, written as short scripts: places, waves, radio lines and cutscenes. Start here to change a mission.
   - `engine.js` runs them: enemy behavior, radar, targeting, radio voices, trucks, jets, checkpoints.
