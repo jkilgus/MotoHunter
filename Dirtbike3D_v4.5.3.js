@@ -1,4 +1,4 @@
-// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.5.2.js | Version 4.5.2 | Built 2026-12-06 11:15 EST (America/New_York) | Author: James Bjarne Kilgus
+// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.5.3.js | Version 4.5.3 | Built 2026-12-23 10:38 EST (America/New_York) | Author: James Bjarne Kilgus
 /* ============================================================================
    3D DIRTBIKE HILLS
 
@@ -88,7 +88,7 @@ const MANUAL_SHIFT_COOLDOWN = 45;  // physics steps
 const CAMP = { obstacles: [], obsVersion: 0 };
 const BOT = { on: false, controls: null, god: false, auto: null, log: [] };
 function botEvent(type, msg) { if (!BOT.on) return; BOT.log.push({ t: Math.round(simTime * 100) / 100, type, msg }); if (BOT.log.length > 3000) BOT.log.shift(); }   // the bot's event log (does nothing in normal play)   // the test interface, see the BOT INTERFACE section near the end
-const GAME_VERSION = '4.5.2';        // shown on the title screen (see the version rule at the top of this file)
+const GAME_VERSION = '4.5.3';        // shown on the title screen (see the version rule at the top of this file)
 const GRAVITY = 0.34;
 const BIKE_MASS = 2.5;             // heavier = engine/brake/drag forces change speed more slowly (more momentum feel)
 const DRIVE_FORCE = 0.22;          // wheel push per step in top gear at peak torque (shorter gears multiply it)
@@ -4032,7 +4032,7 @@ function assignKey(actionId, code) {
   renderHelp();
 }
 
-// ---- Game controller (an Xbox 360 style pad on the browser's standard mapping)
+// ---- Game controller (an Xbox 360 style pad; other pads are translated to its button order, see Controller layouts below)
 // Triggers are analog (half a pull = half the throttle or brake); the left stick steers (side to side; under the glider up / down tilts the wing);
 // the right stick moves the camera. Every button can be rebound in Options > Controls; the sticks and Start are fixed.
 const PAD_NAMES = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'L-Stick', 'R-Stick', 'D-Up', 'D-Down', 'D-Left', 'D-Right', 'Guide'];
@@ -4063,7 +4063,7 @@ function assignPad(actionId, idx) {
   padBindings[actionId] = idx;
   rebuildPadLookup(); savePadBindings(); renderHelp();
 }
-const pad = { on: false, id: '', btn: new Array(17).fill(0), prev: new Array(17).fill(0), lx: 0, ly: 0, rx: 0, ry: 0 };
+const pad = { on: false, slot: -1, id: '', btn: new Array(17).fill(0), prev: new Array(17).fill(0), lx: 0, ly: 0, rx: 0, ry: 0 };
 let inputIsPad = false;                                    // the last thing you touched: the pad (labels and narration then name pad buttons)
 function padVal(actionId) { const i = padBindings[actionId]; return i >= 0 ? pad.btn[i] : 0; }
 const heldAct = id => !!keys[bindings[id]] || padVal(id) > 0.5;
@@ -4080,24 +4080,186 @@ function stickVec(x, y, dead) {                             // radial dead zone,
   const k = Math.min(1, (m - dead) / (1 - dead)) / m;
   return [x * k, y * k];
 }
+// ---- Controller layouts: which button is which on each controller
+// Browsers put an Xbox pad in one fixed order (the "standard" mapping). Many other pads arrive with their own numbering, a Moga that isn't in
+// Xbox mode among them: its X button comes in as our Y, its RB as our gas. A layout says where to find each of our 17 buttons and 4 stick axes:
+//   { b: n }           button n
+//   { a: n, lo, hi }   axis n used as a button, resting at lo and fully pulled at hi (alt: a plain button to use if that axis never moves)
+//   { hat: n, d }      a D-pad squeezed into axis n; d = 0 up, 1 right, 2 down, 3 left
+//   { a: n, s }        (sticks) axis n, times s
+// Order of preference: what you taught the game with SET UP CONTROLLER, then the browser's own mapping, then the Moga layouts, then as it comes.
+let padLayouts = {};                                       // taught layouts, by controller name
+try { padLayouts = JSON.parse(loadSetting('padLayouts', '{}')) || {}; } catch (e) { padLayouts = {}; }
+const PAD_PLAIN = { kind: 'plain', btn: PAD_NAMES.map((_, i) => ({ b: i })), ax: [0, 1, 2, 3].map(a => ({ a, s: 1 })) };
+function mogaLayout(gp) {
+  const id = gp.id.toLowerCase(), n = gp.buttons.length, ua = navigator.userAgent;
+  const ids = id.match(/vendor: ([0-9a-f]{4}) product: ([0-9a-f]{4})/) || id.match(/^([0-9a-f]{1,4})-([0-9a-f]{1,4})-/) || [];      // Chrome's and Firefox's ways to write it
+  const model = (ids[1] || '').padStart(4, '0') + ':' + (ids[2] || '').padStart(4, '0');
+  if (!/moga/.test(id) && !['20d6:0dad', '20d6:6271', '20d6:89e5', '24c6:891a', '24c6:891b', '24c6:892a', '24c6:892b'].includes(model)) return null;
+  if (/Android/.test(ua)) return null;                      // Android names the buttons itself
+  const linux = /Linux|X11|CrOS/.test(ua), mac = /Mac/.test(ua);
+  // A B X Y LB RB, Back Start L-Stick R-Stick Guide: with gaps in the numbering, or packed together
+  const at = n >= 15 ? [0, 1, 3, 4, 6, 7, 10, 11, 13, 14, 12] : linux ? [0, 1, 2, 3, 4, 5, 9, 6, 7, 8] : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+  const [lt, rt] = linux ? [5, 4] : mac ? [3, 4] : [4, 3];
+  const btn = new Array(17).fill(null);
+  [0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 16].forEach((ours, i) => { if (at[i] !== undefined) btn[ours] = { b: at[i] }; });
+  btn[6] = { a: lt, lo: -1, hi: 1 }; btn[7] = { a: rt, lo: -1, hi: 1 };
+  if (n >= 15) { btn[6].alt = 8; btn[7].alt = 9; }
+  if (linux) { btn[12] = { a: 7, lo: 0, hi: -1 }; btn[13] = { a: 7, lo: 0, hi: 1 }; btn[14] = { a: 6, lo: 0, hi: -1 }; btn[15] = { a: 6, lo: 0, hi: 1 }; }
+  else [0, 2, 3, 1].forEach((d, i) => { btn[12 + i] = { hat: 9, d }; });
+  return { kind: 'moga', btn, ax: [0, 1, 2, linux ? 3 : 5].map(a => ({ a, s: 1 })) };
+}
+function padLayoutFor(gp) {
+  const own = padLayouts[gp.id];
+  if (own && Array.isArray(own.btn) && Array.isArray(own.ax)) return own;
+  return gp.mapping === 'standard' ? PAD_PLAIN : mogaLayout(gp) || PAD_PLAIN;
+}
+const rawBtn = (gp, i) => { const b = gp.buttons[i]; return b ? Math.max(b.value || 0, b.pressed ? 1 : 0) : 0; };
+function hatPoints(v, d) {                                  // a D-pad axis runs clockwise from -1 (up) in 8 steps to 1 (up-left); past 1 = let go
+  if (v === 0 || v < -1.05 || v > 1.05) return 0;           // exactly 0 is an axis the browser has no reading for yet
+  const away = Math.abs(Math.round((v + 1) * 3.5) - d * 2);
+  return Math.min(away, 8 - away) <= 1 ? 1 : 0;
+}
+function padSource(p, gp, src) {
+  if (!src) return 0;
+  if (src.b !== undefined) return rawBtn(gp, src.b);
+  const n = src.hat !== undefined ? src.hat : src.a, v = gp.axes[n] || 0;
+  if (src.hat !== undefined) return hatPoints(v, src.d);
+  if (!p.moved[n]) return src.alt !== undefined ? rawBtn(gp, src.alt) : 0;      // an axis reads 0 until its first report, which on a trigger would be half throttle
+  return clamp((v - src.lo) / (src.hi - src.lo), 0, 1);
+}
+const padStates = {};                                      // every connected controller, by its slot: where its buttons and sticks are now, in our order
+function readPad(gp) {
+  let p = padStates[gp.index];
+  if (!p || p.id !== gp.id) p = padStates[gp.index] = { id: gp.id, moved: [], btn: new Array(17).fill(0), axes: [0, 0, 0, 0], ref: null, touched: false, layout: PAD_PLAIN };
+  gp.axes.forEach((v, i) => { if (v !== 0) p.moved[i] = true; });
+  p.layout = padLayoutFor(gp);
+  p.touched = false;                                       // true in the frame a button goes down or a stick is pushed (judged by movement: some pads rest an axis at -1)
+  for (let i = 0; i < 17; i++) {
+    let v = padSource(p, gp, p.layout.btn[i]);
+    if ((i === 6 || i === 7) && v < 0.05) v = 0;
+    if (v >= 0.5 && p.btn[i] < 0.5) p.touched = true;
+    p.btn[i] = v;
+  }
+  for (let i = 0; i < 4; i++) { const src = p.layout.ax[i]; p.axes[i] = src ? (gp.axes[src.a] || 0) * src.s : 0; }
+  if (!p.ref) p.ref = [...p.axes];
+  else if (p.axes.some((v, i) => Math.abs(v - p.ref[i]) > 0.5)) { p.touched = true; p.ref = [...p.axes]; }
+}
 function pollPad() {
-  let gp = null;
-  try { const list = navigator.getGamepads ? navigator.getGamepads() : []; for (const g of list) if (g && g.connected && (!gp || (g.mapping === 'standard' && gp.mapping !== 'standard'))) gp = g; } catch (e) {}
-  if (!gp) {
-    if (pad.on) { pad.on = false; pad.btn.fill(0); pad.prev.fill(0); pad.lx = pad.ly = pad.rx = pad.ry = 0; if (game.page === 'controls') renderKeyRows(); }
+  let list = [];
+  try { list = [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(g => g && g.connected); } catch (e) {}
+  for (const k in padStates) if (!list.some(g => g.index === +k)) delete padStates[k];
+  if (!list.length) {
+    if (pad.on) { pad.on = false; pad.slot = -1; pad.btn.fill(0); pad.prev.fill(0); pad.lx = pad.ly = pad.rx = pad.ry = 0; if (game.page === 'controls') renderKeyRows(); }
     return;
   }
-  if (!pad.on || pad.id !== gp.id) { pad.on = true; pad.id = gp.id; if (game.page === 'controls') renderKeyRows(); }
-  for (let i = 0; i < 17; i++) {
-    const b = gp.buttons[i];
-    pad.prev[i] = pad.btn[i];
-    let v = b ? Math.max(b.value || 0, b.pressed ? 1 : 0) : 0;
-    if ((i === 6 || i === 7) && v < 0.05) v = 0;
-    pad.btn[i] = v;
-  }
-  [pad.lx, pad.ly] = stickVec(gp.axes[0] || 0, gp.axes[1] || 0, 0.14);
-  [pad.rx, pad.ry] = stickVec(gp.axes[2] || 0, gp.axes[3] || 0, 0.16);
+  for (const g of list) readPad(g);
+  if (padSetupOn()) { pad.btn.fill(0); pad.lx = pad.ly = pad.rx = pad.ry = 0; padSetupTick(list); return; }
+  // With two controllers plugged in, the one you touched last is the one that rides
+  let gp = list.find(g => g.index === pad.slot);
+  if (!gp || !padStates[gp.index].touched) gp = list.find(g => padStates[g.index].touched) || gp || list.find(g => g.mapping === 'standard') || list[0];
+  const now = padStates[gp.index];
+  if (!pad.on || pad.slot !== gp.index || pad.id !== gp.id) { pad.on = true; pad.slot = gp.index; pad.id = gp.id; if (game.page === 'controls') renderKeyRows(); }
+  for (let i = 0; i < 17; i++) { pad.prev[i] = pad.btn[i]; pad.btn[i] = now.btn[i]; }
+  [pad.lx, pad.ly] = stickVec(now.axes[0], now.axes[1], 0.14);
+  [pad.rx, pad.ry] = stickVec(now.axes[2], now.axes[3], 0.16);
+  if (game.page === 'controls') showPadStatus();
   for (let i = 0; i < 17; i++) if (pad.btn[i] >= 0.5 && pad.prev[i] < 0.5) padPressed(i);
+}
+// SET UP CONTROLLER (Controls page): asks for each button in turn and remembers what the controller sends, so any pad can be made to match
+const PAD_SETUP = 'pad-setup';                             // held in game.capture meanwhile, so keys and menus stay quiet and Esc cancels
+const PAD_STEPS = [
+  ['Press A (the bottom button)', 0], ['Press B (the right button)', 1], ['Press X (the left button)', 2], ['Press Y (the top button)', 3],
+  ['Press LB (the left bumper)', 4], ['Press RB (the right bumper)', 5], ['Pull LT (the left trigger) all the way', 6], ['Pull RT (the right trigger) all the way', 7],
+  ['Press Back (or Select)', 8], ['Press Start', 9], ['Click the left stick in', 10], ['Click the right stick in', 11],
+  ['Press the D-pad up', 12], ['Press the D-pad down', 13], ['Press the D-pad left', 14], ['Press the D-pad right', 15],
+  ['Push the left stick right', 'ax0'], ['Pull the left stick down', 'ax1'], ['Push the right stick right', 'ax2'], ['Pull the right stick down', 'ax3'],
+];
+const padSetupBtn = document.getElementById('pad-setup-btn'), padSetupEl = document.getElementById('pad-setup');
+const padSetupOn = () => game.capture === PAD_SETUP;
+let padSetup = null;
+function startPadSetup() {
+  padSetup = { step: 0, slot: -1, id: '', layout: { kind: 'own', btn: new Array(17).fill(null), ax: new Array(4).fill(null) }, rest: {}, peak: null, note: '' };
+  game.capture = PAD_SETUP; game.capturePad = true;
+  renderKeyRows();
+}
+function endPadSetup() { padSetup = null; if (padSetupOn()) { game.capture = null; game.capturePad = false; } renderKeyRows(); }
+function nextPadStep() {
+  const s = padSetup;
+  s.step++; s.peak = null; s.note = ''; s.rest = {};
+  if (s.step < PAD_STEPS.length) { renderPadSetup(); return; }
+  if (s.id) { padLayouts[s.id] = s.layout; saveSetting('padLayouts', JSON.stringify(padLayouts)); }
+  endPadSetup();
+}
+const padInputKey = src => src.b !== undefined ? 'b' + src.b : src.hat !== undefined ? 'h' + src.hat + src.d : 'a' + src.a + (src.s ? '' : src.hi > src.lo ? '+' : '-');
+function padSetupTick(list) {
+  const s = padSetup, now = performance.now();
+  for (const gp of list) {
+    if (s.slot >= 0 && gp.index !== s.slot) continue;
+    const btn = gp.buttons.map((_, i) => rawBtn(gp, i)), axes = [...gp.axes];
+    const r = s.rest[gp.index] || (s.rest[gp.index] = { t: now, last: axes, base: null });
+    if (!r.base) {                                          // first wait until everything is let go and holds still: that is this step's rest position
+      if (btn.some(v => v >= 0.3) || axes.some((v, i) => Math.abs(v - r.last[i]) > 0.04)) { r.t = now; r.last = axes; }
+      if (now - r.t > 150) r.base = axes;
+      continue;
+    }
+    // Follow the press to its furthest point; it counts once it is let go
+    const p = r.peak || (r.peak = { btn: btn.map(() => 0), axes: [...r.base] });
+    btn.forEach((v, i) => { p.btn[i] = Math.max(p.btn[i], v); });
+    axes.forEach((v, i) => { if (Math.abs(v - r.base[i]) > Math.abs(p.axes[i] - r.base[i])) p.axes[i] = v; });
+    const src = padSetupPick(PAD_STEPS[s.step][1], r.base, p);
+    if (!src) continue;
+    const n = src.hat !== undefined ? src.hat : src.a;
+    const held = src.b !== undefined ? btn[src.b] >= 0.3 : Math.abs(axes[n] - r.base[n]) > 0.5 * Math.abs(p.axes[n] - r.base[n]);
+    if (held) continue;
+    s.slot = gp.index; s.id = gp.id;
+    const slot = PAD_STEPS[s.step][1], key = padInputKey(src);
+    const taken = PAD_STEPS.slice(0, s.step).find(([, o]) => { const u = typeof o === 'number' ? s.layout.btn[o] : s.layout.ax[+o.slice(2)]; return u && padInputKey(u) === key; });
+    if (taken) { s.note = 'That one is already used for: ' + taken[0]; s.rest = {}; renderPadSetup(); return; }
+    if (typeof slot === 'number') s.layout.btn[slot] = src; else s.layout.ax[+slot.slice(2)] = src;
+    nextPadStep();
+    return;
+  }
+}
+// Which input moved in this step? Sticks must be an axis, triggers are better as one (half a pull = half the throttle), everything else is a button if it can be
+function padSetupPick(slot, base, peak) {
+  const b = peak.btn.findIndex(v => v >= 0.5);
+  if (slot >= 12 && slot <= 15 && b < 0) {                  // a D-pad on one axis rests beyond 1, and any direction brings it back inside
+    const hat = base.findIndex((v, i) => Math.abs(v) > 1.05 && Math.abs(peak.axes[i]) <= 1.05);
+    if (hat >= 0) return { hat, d: Math.round((peak.axes[hat] + 1) * 3.5 / 2) % 4 };
+  }
+  let a = -1, far = 0.55;
+  base.forEach((v, i) => { const d = Math.abs(peak.axes[i] - v); if (Math.abs(v) <= 1.05 && d > far) { a = i; far = d; } });
+  if (typeof slot !== 'number') return a >= 0 ? { a, s: Math.sign(peak.axes[a] - base[a]) } : null;
+  if (b >= 0 && !((slot === 6 || slot === 7) && a >= 0)) return { b };
+  return a >= 0 ? { a, lo: +base[a].toFixed(3), hi: +peak.axes[a].toFixed(3) } : null;
+}
+function renderPadSetup() {
+  const on = padSetupOn() && !!padSetup;
+  padSetupEl.style.display = on ? 'block' : 'none';
+  padSetupBtn.style.display = keyRowsEl.style.display = keysResetBtn.style.display = on ? 'none' : '';
+  if (!on) { padSetup = null; return; }
+  document.getElementById('pad-setup-count').textContent = 'Button ' + (padSetup.step + 1) + ' of ' + PAD_STEPS.length;
+  document.getElementById('pad-setup-ask').textContent = PAD_STEPS[padSetup.step][0];
+  document.getElementById('pad-setup-note').textContent = padSetup.note;
+}
+padSetupBtn.addEventListener('click', () => { padSetupBtn.blur(); startPadSetup(); });
+document.getElementById('pad-setup-skip').addEventListener('click', e => { e.target.blur(); if (padSetup) nextPadStep(); });
+document.getElementById('pad-setup-cancel').addEventListener('click', e => { e.target.blur(); endPadSetup(); });
+// The line above the list: which controller, how its buttons are being read, and what you are holding right now
+let padStatusText = '';
+function showPadStatus() {
+  const st = document.getElementById('pad-status');
+  if (!st) return;
+  let text = 'Controller: none found yet (press a button on it)';
+  if (padSetupOn()) text = 'On the controller you want to set up:';
+  else if (pad.on && padStates[pad.slot]) {
+    const layout = padStates[pad.slot].layout, held = PAD_NAMES.filter((_, i) => pad.btn[i] >= 0.5);
+    const gp = [...navigator.getGamepads()].find(g => g && g.index === pad.slot);
+    text = 'Controller: ' + pad.id + '. ' + (layout.kind === 'own' ? 'Buttons read the way you set them up.' : layout.kind === 'moga' ? 'Recognized as a Moga.'
+      : gp && gp.mapping === 'standard' ? 'Recognized by your browser.' : "Your browser doesn't know this one, so its buttons may be mixed up: use SET UP CONTROLLER.") + (held.length ? ' You are pressing: ' + held.join(', ') : '');
+  }
+  if (text !== padStatusText) st.textContent = padStatusText = text;
 }
 function setInputPad(on) { if (inputIsPad !== on) { inputIsPad = on; renderHelp(); } }
 const fakeKey = code => window.dispatchEvent(new KeyboardEvent('keydown', { code, key: code, bubbles: true }));
@@ -4203,8 +4365,8 @@ function renderKeyRows() {
     row.appendChild(pb);
     keyRowsEl.appendChild(row);
   }
-  const st = document.getElementById('pad-status');
-  if (st) st.textContent = pad.on ? 'Controller: ' + pad.id : 'Controller: none found yet (press a button on it)';
+  showPadStatus();
+  renderPadSetup();
 }
 
 
@@ -4222,7 +4384,7 @@ function showHub(show) { game.hub = show; setPaused(true); }
 document.querySelectorAll('[data-page]').forEach(btn => btn.addEventListener('click', () => { btn.blur(); openPage(btn.dataset.page); }));
 document.querySelectorAll('.page-back').forEach(btn => btn.addEventListener('click', () => { btn.blur(); closePage(); }));
 document.getElementById('hub-back-btn').addEventListener('click', () => { showHub(false); });
-keysResetBtn.addEventListener('click', () => { keysResetBtn.blur(); setDefaultBindings(); saveBindings(); setDefaultPadBindings(); savePadBindings(); game.capture = null; game.capturePad = false; renderKeyRows(); renderHelp(); });
+keysResetBtn.addEventListener('click', () => { keysResetBtn.blur(); setDefaultBindings(); saveBindings(); setDefaultPadBindings(); savePadBindings(); padLayouts = {}; saveSetting('padLayouts', '{}'); game.capture = null; game.capturePad = false; renderKeyRows(); renderHelp(); });
 
 // The controls list in the top-left panel always shows the current keys
 function renderHelp() {
