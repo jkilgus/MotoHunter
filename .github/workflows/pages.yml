@@ -1,0 +1,48 @@
+name: Publish site and previews
+
+# Publishes main at the site root, and every open pull request at /preview/pr-<number>/.
+# Needs Settings > Pages > Source set to "GitHub Actions".
+
+on:
+  push:
+    branches: [main]
+  # Starts after preview-request.yml, whenever a pull request changes. It always uses this file
+  # and the build script from main. The pull request's files are only copied, not run.
+  workflow_run:
+    workflows: ["Pull request changed"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+  pages: write
+  id-token: write
+
+# One publish at a time. Each run rebuilds everything, so only the newest waiting run matters.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # Pull requests from forks don't get a preview: their pages would run on this site's address.
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - name: Build the site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/build-site.sh _site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v5

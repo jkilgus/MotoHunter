@@ -1,6 +1,6 @@
 # Moto Hunter
 
-A 3D dirt bike game that runs in your web browser. Ride through big open hills on a 125cc or 80cc bike, jump, fly a hang glider, and fight armed AI riders. In Singleplayer, your mission is to take out the Cat Slash clan and their Commander. Just Ride lets you explore freely in one click.
+A 3D dirt bike game that runs in your web browser. Ride through big open hills on a 125cc or 80cc bike, jump, fly a hang glider, and fight armed AI riders. In **Story**, you ride for a small garage in Saltwell and take the roads back from the Cat Slash clan, over ten missions. **Just Ride** lets you explore freely in one click.
 
 ## ▶ Play
 
@@ -24,6 +24,16 @@ Right now the physics runs on its own fixed clock at 144 steps per second, whate
 
 Besides high framerates, super far view distances were very important, with minimal to no pop-in. I also tried to put in as much real-life physics as possible. It's not perfect, but it has a decent amount of physics. I have extensive experience racing cars in real life and riding motorcycles, dirt bikes and all kinds of off-road machines, so I know how they really work and what they really feel like to ride, and I tried to bring that into the game.
 
+## The story
+
+Ten missions, set in a 1970s that never quite happened. The Cat Slash clan charges everybody for using the road. Rosie runs the garage in Saltwell, and she has had enough.
+
+- Your bike comes home the way you left it. Damage carries over to the next mission until you pay to fix it.
+- Scrap from the road buys armor, tires, guns and a second jet at Rosie's garage, between missions.
+- Pike rides with you for most of it.
+- Every mission has checkpoints, a story card before it and a receipt after it.
+- The radio is spoken out loud with your browser's own voices. The mute key turns it off with the rest of the sound.
+
 ## Movement first
 
 One thing that bothers me, and I think a lot of other people, about a lot of games is that walking places can be boring. But fast travel is boring too. I wanted movement itself to be satisfying first and foremost in this game.
@@ -36,7 +46,6 @@ Planned features:
 
 - **Hill climb mode**
 - **RPG mode** with random tiered loot and upgrades
-- **A full set of story missions**, with cutscenes
 - **Auto mode**, like Gran Turismo: you set the objectives, settings and loadout, and the rider pilots the bike himself to go and complete them. You can just supervise, or take over or tweak the auto ride as needed.
 - **Multiplayer**
 - **More ways to travel**, such as on foot and on skis
@@ -57,6 +66,8 @@ These are the default keys. You can change them from **Controls** on the title s
 | **1** / **2** / **3** | Fire only gun 1 / gun 2 / the rear gun |
 | **K** | Link or unlink the guns |
 | **Space** | Hang glider out / in (**W** / **S** tilt it forward / back) |
+| **Shift** | Sweep the glider's wings back to dive, and light the jet boosters once you have found them (hold) |
+| **F** | Lock on / next target |
 | **\\** | Cruise control |
 | **C** | First-person view |
 | **V** | Camera distance (drag with the left mouse button to orbit) |
@@ -69,25 +80,36 @@ These are the default keys. You can change them from **Controls** on the title s
 | **Esc** / **P** | Pause and options |
 | **Shift+V** | Hide / show the interface |
 
-On a controller, the left stick steers, the right stick moves the camera, and Start pauses the game.
+If one of these keys was already taken by your own key setup, the new action starts out unbound. Set it from **Controls**.
+
+On a controller, the left stick steers, the right stick moves the camera, and Start pauses the game. Xbox and Moga controllers work as they are. If another controller has its buttons mixed up, use **Set up controller** on the Controls page.
 
 ### On a phone
 
-Hold the phone sideways. Your left thumb steers: put it down anywhere on the left side and a stick appears (push up or down to lean in the air or tilt the glider). Your right thumb works the throttle lever on the right edge. Above the line is gas, and it stays where you leave it, so your thumb is free for **FIRE** and **GLIDER**. Below the line is the brake, which springs back when you let go. The buttons along the top pause, change the camera, switch to first person, reset the bike and go fullscreen. Drag an empty part of the screen to look around.
+Hold the phone sideways. Your left thumb steers: put it down anywhere on the left side and a stick appears (push up or down to lean in the air or tilt the glider). Your right thumb works the throttle lever on the right edge. Above the line is gas, and it stays where you leave it, so your thumb is free for **FIRE** and **GLIDER**. Below the line is the brake, which springs back when you let go. In the story, **LOCK** picks a target and **JET** sweeps the wings back and lights the boosters. The buttons along the top pause, change the camera, switch to first person, reset the bike and go fullscreen. Drag an empty part of the screen to look around.
 
 On iPhone, tap **Share > Add to Home Screen** to play full screen. Phones use a lighter **Phone** graphics setting automatically. You can change it, and the **Sharpness**, under **Graphics** in the pause menu.
 
 ## Running it yourself
 
-The game is plain HTML and JavaScript with no build step. It uses [three.js](https://threejs.org/) r128, loaded from a CDN, so you need an internet connection. To run a local copy, download the repository and open `index.html` in your browser. Keep the `.js` file and the `music` and `sound` folders next to it.
+The game is plain HTML and JavaScript with no build step. It uses [three.js](https://threejs.org/) r128, loaded from a CDN, so you need an internet connection. To run a local copy, download the repository and open `index.html` in your browser. Keep the `.js` file and the `campaign`, `music` and `sound` folders next to it.
+
+Versions still being worked on (open pull requests) can be played from the [previews page](https://jkilgus.github.io/MotoHunter/preview/). They share saved settings and profiles with the live game in the same browser.
 
 ## Files
 
 - `index.html` is the page, with the menus and the on-screen display.
-- `Dirtbike3D_v4.5.1.js` is the game itself: terrain, physics, riders, AI, weapons and missions.
+- `Dirtbike3D_v4.5.4.js` is the game itself: terrain, physics, riders, AI, weapons and the first mission.
+- `campaign/` holds the story:
+  - `missions.js` is missions 2 to 10, written as short scripts: places, waves, radio lines and cutscenes. Start here to change a mission.
+  - `engine.js` runs them: enemy behavior, radar, targeting, radio voices, trucks, jets, checkpoints.
+  - `maps.js` adds Saltwell, the drive-in, the mountain fort, Red Quarry and Snowline Pass to the world.
+  - `props.js` and `kit.js` are the buildings, trucks, signs and people, and the small toolkit that builds them.
+  - `ui.js` and `campaign.css` are the title screen, road map, story cards, garage and receipts.
 - `music/` and `sound/` hold the soundtrack and the title voice.
 - `manifest.json` and `icons/` let phones add the game to the home screen.
 - `ChangeLog.txt` lists what changed in each version.
+- `CREDITS.md` lists art, audio and code by other people, with their licenses.
 
 ## License
 

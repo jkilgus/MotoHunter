@@ -2,10 +2,31 @@ MOTO HUNTER - CHANGE LOG
 Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
-v4.5.1
+v4.5.4
 - Music: a new Kick drum slider in the Sound menu tames the kick in the six soundtrack songs without touching the bass line. It only dips the kick's punch (about 60 to 140 Hz) for the instant each kick hits, so bass notes between hits play as mixed. 100% is the mix as made.
 - Phones and tablets start at 100% (unchanged); desktops start at 50%, for real speakers. The setting is remembered per device.
 - Needs the game served over the web (GitHub Pages or a local server); opened straight from disk, the slider is greyed out and the songs play as mixed.
+
+v4.5.3
+- Moga controllers now match the Xbox 360 controller button for button. Outside Xbox mode, browsers hand their buttons over in a different order; the game now recognizes them and puts them right.
+- New: SET UP CONTROLLER on the Controls page. If any controller has its buttons mixed up, press each one when asked and the game remembers it for that controller. RESET TO DEFAULTS forgets it.
+- With two controllers plugged in, the game follows the one you touched last.
+- The Controls page shows which controller is in use and which buttons you are pressing.
+
+v4.5.2
+- New: the story. Ten missions in and around Saltwell, starting with The Big Break and ending on top of the Crown. Rosie runs the garage and the radio, Pike rides with you for most of it, Big Dell drives the truck, and Fuse builds jets.
+- New places: the town of Saltwell with its highway, drive-in and gas station; a mountain road to a walled fort above the clouds; Red Quarry, a deep open pit; and Snowline Pass, all snow and gorges.
+- Mission tools: a radar, target lock (F), markers, checkpoints, boss bars, cutscenes, title cards, and a truck you can escort, chase or shoot to pieces.
+- Smarter enemies: seven kinds that take turns attacking. They charge head on, sit on your tail, cut in front, skid to a stop to shoot, or run for it and make you chase them, and they leave before a pass turns into circling. Some fight back in the air on their own gliders. Machine gun nests and a sniper whose red line you have to swerve out of.
+- Radio voices: everybody talks out loud using your browser's own voices, each with their own sound. All of it goes through one function (CAMP.radio in campaign/engine.js), so recorded voices can replace it later.
+- Hang glider: hold Shift and the wings sweep back so you can dive much faster. Later, salvaged model airplane jets bolt on. Watch the heat gauge.
+- Salvage: your bike's damage carries over from mission to mission. Scrap you pick up pays for repairs, armor, tires, engine work, bigger guns, a second turbine and cooling at Rosie's garage.
+- If you fall off a high road during a mission, Rosie winches you back up to it.
+- New look: 1970s title screen filmed in the game world, a fold-out road map for picking missions, a story card before each one, a tin garage with a chalkboard, and a paid receipt when you get home.
+- Phones: LOCK and JET buttons, and layouts for all the new screens.
+- The summit area computes its hills about twice as fast.
+- More low-end torque on both bikes, most of all the 80cc: it pulls hard at low revs without a much higher top speed. Flat out from a stop, the clutch slips to keep the engine where it pulls. On a hill the automatic gearbox stays in a gear that can hold the climb.
+- After the first playtest: campaign roads are as smooth as open ground, the bike no longer rolls backwards down a hill while a scene plays, the lookouts' radio call takes 3 minutes, and Big Dell's tanker is tougher.
 
 v4.5.0
 - Phones: the throttle lever now sits right against the right edge of the screen and always stays below the tachometer. The drawn track is a little narrower, but the area your thumb can grab is the same size.
