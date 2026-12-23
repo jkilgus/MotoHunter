@@ -82,7 +82,7 @@ These are the default keys. You can change them from **Controls** on the title s
 
 If one of these keys was already taken by your own key setup, the new action starts out unbound. Set it from **Controls**.
 
-On a controller, the left stick steers, the right stick moves the camera, and Start pauses the game.
+On a controller, the left stick steers, the right stick moves the camera, and Start pauses the game. Xbox and Moga controllers work as they are. If another controller has its buttons mixed up, use **Set up controller** on the Controls page.
 
 ### On a phone
 
@@ -99,7 +99,7 @@ Versions still being worked on (open pull requests) can be played from the [prev
 ## Files
 
 - `index.html` is the page, with the menus and the on-screen display.
-- `Dirtbike3D_v4.5.2.js` is the game itself: terrain, physics, riders, AI, weapons and the first mission.
+- `Dirtbike3D_v4.5.3.js` is the game itself: terrain, physics, riders, AI, weapons and the first mission.
 - `campaign/` holds the story:
   - `missions.js` is missions 2 to 10, written as short scripts: places, waves, radio lines and cutscenes. Start here to change a mission.
   - `engine.js` runs them: enemy behavior, radar, targeting, radio voices, trucks, jets, checkpoints.

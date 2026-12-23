@@ -1,4 +1,4 @@
-<!-- MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.5.2.html | Version 4.5.2 | Built 2026-12-06 11:15 EST (America/New_York) | Author: James Bjarne Kilgus | needs Dirtbike3D_v4.5.2.js, plus the music and sound folders, next to it -->
+<!-- MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.5.3.html | Version 4.5.3 | Built 2026-12-23 10:38 EST (America/New_York) | Author: James Bjarne Kilgus | needs Dirtbike3D_v4.5.3.js, plus the music and sound folders, next to it -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -399,7 +399,7 @@
     body.in-title #ui, body.in-title #tuning, body.in-title #fps, body.in-title #cluster, body.in-title #status, body.in-title #crash-banner, body.in-title #gmeter, body.in-title #crosshair { display: none !important; }
 
     .key-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: 14px; color: #e2e8f0; text-align: left; }
-    #key-rows { margin-bottom: 6px; max-height: calc(100vh - 400px); min-height: 160px; overflow-y: auto; }
+    #key-rows { margin-bottom: 6px; max-height: calc(100vh - 470px); min-height: 160px; overflow-y: auto; }
     .menu-card .key-btn { width: 112px; margin: 0; padding: 6px 0; font-size: 13px; letter-spacing: 0; background: rgba(255, 255, 255, 0.14); }
     .menu-card .key-btn.capturing { background: #ff6b35; }
     .menu-card .key-btn { flex: none; }
@@ -499,7 +499,7 @@
     }
   </style>
   <!-- The story campaign, the title screen and the garage wear the 1970s look in this file -->
-  <link rel="stylesheet" href="campaign/campaign.css?v=4.5.2">
+  <link rel="stylesheet" href="campaign/campaign.css?v=4.5.3">
 
   <!-- Three.js r128 exposes a global THREE used by Dirtbike3D.js -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -846,7 +846,15 @@
       <h2>CONTROLS</h2>
       <p>Click a key (or a controller button), then press the new one. If it is already used, the two swap. Esc cancels; right-click a controller button to clear it.<br>Fixed: left stick steers (side to side; under the glider up / down also tilts the wing), right stick = camera, Start = pause.</p>
       <p id="pad-status" style="font-size:12px;opacity:.75"></p>
+      <div id="pad-setup" style="display:none">
+        <p id="pad-setup-count" style="font-size:12px;opacity:.75;margin:0"></p>
+        <p id="pad-setup-ask" style="font-size:22px;font-weight:700;margin:6px 0"></p>
+        <p id="pad-setup-note" style="min-height:1.4em;color:#ff9a6b;margin:0 0 8px"></p>
+        <button id="pad-setup-skip" class="secondary">SKIP (MY CONTROLLER DOESN'T HAVE IT)</button>
+        <button id="pad-setup-cancel" class="secondary">CANCEL</button>
+      </div>
       <div id="key-rows"></div>
+      <button id="pad-setup-btn" class="secondary" title="Buttons mixed up? Press each one when asked, and the game remembers them for that controller">SET UP CONTROLLER</button>
       <button id="keys-reset-btn" class="secondary">RESET TO DEFAULTS</button>
       <button id="keys-back-btn" class="page-back">BACK</button>
     </div>
@@ -868,7 +876,7 @@
       </div>
     </div>
     <button id="title-full" title="Fullscreen">&#x26F6; FULLSCREEN</button>
-    <div id="title-foot"><span>&copy; MOTO HUNTER</span><span id="title-hint">PRESS ANY KEY</span><span><b id="title-version">v4.5.2</b> &bull; 1 PLAYER</span></div>
+    <div id="title-foot"><span>&copy; MOTO HUNTER</span><span id="title-hint">PRESS ANY KEY</span><span><b id="title-version">v4.5.3</b> &bull; 1 PLAYER</span></div>
   </div>
 
   <!-- Level select: 4 tiles per page -->
@@ -913,12 +921,12 @@
   </div>
   <div id="t-rotate"><div>&#x21BB;</div>Turn your phone sideways to ride</div>
 
-  <script src="Dirtbike3D_v4.5.2.js" defer></script>
-  <script src="campaign/kit.js?v=4.5.2" defer></script>
-  <script src="campaign/engine.js?v=4.5.2" defer></script>
-  <script src="campaign/props.js?v=4.5.2" defer></script>
-  <script src="campaign/maps.js?v=4.5.2" defer></script>
-  <script src="campaign/missions.js?v=4.5.2" defer></script>
-  <script src="campaign/ui.js?v=4.5.2" defer></script>
+  <script src="Dirtbike3D_v4.5.3.js" defer></script>
+  <script src="campaign/kit.js?v=4.5.3" defer></script>
+  <script src="campaign/engine.js?v=4.5.3" defer></script>
+  <script src="campaign/props.js?v=4.5.3" defer></script>
+  <script src="campaign/maps.js?v=4.5.3" defer></script>
+  <script src="campaign/missions.js?v=4.5.3" defer></script>
+  <script src="campaign/ui.js?v=4.5.3" defer></script>
 </body>
 </html>
