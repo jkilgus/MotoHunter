@@ -4189,11 +4189,24 @@ function padSource(p, gp, src) {
   if (!p.moved[n]) return src.alt !== undefined ? rawBtn(gp, src.alt) : 0;      // an axis reads 0 until its first report, which on a trigger would be half throttle
   return clamp((v - src.lo) / (src.hi - src.lo), 0, 1);
 }
+// A stick axis that the browser shows as trigger button n (Firefox on Linux). Some Mogas also click a real button when a trigger is pulled, and the
+// browser writes that click (exactly 1, then 0 when let go) over the same button n: the camera would swing with every pull of the gas or brake.
+// So a sudden jump to 1 or 0 only counts as the stick when that trigger is at rest; otherwise the stick stays where it last was.
+function midStick(p, gp, n) {
+  const now = performance.now(), v = rawBtn(gp, n);
+  const m = p.mid[n] || (p.mid[n] = { raw: 0, val: 0.5, t: now, settled: true, pulled: -1e9 });
+  if (padSource(p, gp, p.layout.btn[n]) > 0.02) m.pulled = now;
+  if (v !== m.raw) { m.raw = v; m.t = now; m.settled = (v > 0 && v < 1) || Math.abs(v - m.val) < 0.2; if (m.settled) m.val = v; }
+  if (!m.settled) {
+    if (m.pulled > m.t - 150) m.settled = true;             // the trigger's click
+    else if (now - m.t > 100) { m.val = v; m.settled = true; }
+  }
+  return m.val * 2 - 1;
+}
 const padStates = {};                                      // every connected controller, by its slot: where its buttons and sticks are now, in our order
 function readPad(gp) {
   let p = padStates[gp.index];
-  if (!p || p.id !== gp.id) p = padStates[gp.index] = { id: gp.id, moved: [], movedBtn: [], btn: new Array(17).fill(0), axes: [0, 0, 0, 0], ref: null, touched: false, layout: PAD_PLAIN };
-  for (let i = 0; i < gp.buttons.length; i++) if (rawBtn(gp, i)) p.movedBtn[i] = true;
+  if (!p || p.id !== gp.id) p = padStates[gp.index] = { id: gp.id, moved: [], mid: {}, btn: new Array(17).fill(0), axes: [0, 0, 0, 0], ref: null, touched: false, layout: PAD_PLAIN };
   gp.axes.forEach((v, i) => { if (v !== 0) p.moved[i] = true; });
   p.layout = padLayoutFor(gp);
   p.touched = false;                                       // true in the frame a button goes down or a stick is pushed (judged by movement: some pads rest an axis at -1)
@@ -4205,7 +4218,7 @@ function readPad(gp) {
   }
   for (let i = 0; i < 4; i++) {
     const src = p.layout.ax[i];
-    p.axes[i] = !src ? 0 : (src.mid ? (p.movedBtn[src.b] ? rawBtn(gp, src.b) * 2 - 1 : 0) : gp.axes[src.a] || 0) * src.s;
+    p.axes[i] = !src ? 0 : (src.mid ? midStick(p, gp, src.b) : gp.axes[src.a] || 0) * src.s;
   }
   if (!p.ref) p.ref = [...p.axes];
   else if (p.axes.some((v, i) => Math.abs(v - p.ref[i]) > 0.5)) { p.touched = true; p.ref = [...p.axes]; }
