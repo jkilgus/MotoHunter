@@ -2,6 +2,9 @@ MOTO HUNTER - CHANGE LOG
 Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
+v4.7.4
+- The check-up no longer reports a phantom bump in the road where Snowline Pass crosses the gorge. You cross there on the timber bridge, which is a separate thing the road scan doesn't follow, so the cut below it was never a road fault.
+
 v4.7.3
 - New bikes: a 250cc and a 450cc four-stroke. They pull hard from low revs, change up early and run at about half the 125's engine note, so a long climb is a low beat instead of a scream. On steep dirt they also bite better: they climb slopes where the 125 runs out of breath.
 - The price is weight. They turn as tightly as the 125, but take longer to get there: about a fifth of a second to answer the stick on the 250, a quarter on the 450. The 450 is quick enough to throw you off the Giant Tree's ramp if you never ease off the gas.
