@@ -1,4 +1,4 @@
-// MOTO HUNTER - diagnostics, part 2 (loaded after the game and the campaign; checkup.js and playlog.js follow)
+// MOTO HUNTER - diagnostics, part 2 (loaded after the game and the campaign; checkup.js, capture.js and playlog.js follow)
 /* ============================================================================
    Finds out what the game is doing and what is wrong with it. It hooks into the game from outside by wrapping its functions, so the
    game files know nothing about it and the game still runs if this folder is missing.
@@ -9,7 +9,7 @@
      4. On-screen readout (F3): performance, ride, controller
      5. Marks (F8): a picture and the state of the game at the moment something looked wrong
      6. Reports: everything above as text to paste, or as a file
-     7. Benchmark: fixed rides, each frame timed to the end, and what each graphics feature costs, then the check-up (checkup.js)
+     7. Benchmark: fixed rides, each frame timed to the end, and what each graphics feature costs, then the check-up (checkup.js), or pictures (capture.js)
      8. The Diagnostics page and the Controller test page
 
    For scripts and tests: DIAG.report() gives everything as an object, DIAG.text() as text, and opening the page with ?benchmark=1 runs
@@ -32,7 +32,7 @@
     ['stepPlayer', 'your bike', 'stepSimulation'], ['updateAiRider', 'other riders', 'stepSimulation'], ['stepBullets', 'bullets', 'stepSimulation'], ['stepWarehouse', 'warehouse', 'stepSimulation'], ['CAMP.step', 'mission', 'stepSimulation'],
     ['CAMP.frame', 'Story effects'], ['updateHud', 'Gauges'], ['updateAiSound', 'Engine sounds'], ['updateFileMusic', 'Music'], ['updateWeaponVisuals', 'Smoke, sparks, health bars'],
     ['updateTerrain', 'Ground shape'], ['updateGroundDetail', 'Grass and rocks'], ['trailPool.update', 'Wheel tracks'], ['applySky', 'Sky colors'], ['updateHillShadow', 'Hill shadows'], ['updateEnvMap', 'Reflections'],
-    ['renderMainScene', 'Drawing'], ['renderWorkshop', 'Drawing (garage)'],
+    ['renderMainScene', 'Drawing'], ['drawMirror', 'Mirror'], ['renderWorkshop', 'Drawing (garage)'],
   ].map(([fn, name, inside]) => ({ fn, name, inside: inside || null, now: 0, total: 0, worst: 0, recent: 0 }));
   const partOf = fn => PARTS.find(p => p.fn === fn);
 
@@ -499,14 +499,15 @@
   }
   async function runBenchmark() {
     if (bench.running) return; bench.running = true;
-    const el = $('diag-bench'), status = $('db-status'), bar = $('db-bar'), only = (/[?&]rides=([\w,]+)/.exec(location.search) || [])[1], check = D.checkup;
-    const steps = (only ? RIDES.filter(r => only.split(',').includes(r.id)).length : RIDES.length) + (!only || only.includes('features') ? FEATURES.length : 0) + (check ? check.steps(only) : 0); let done = 0;
+    const el = $('diag-bench'), status = $('db-status'), bar = $('db-bar'), only = (/[?&]rides=([\w,]+)/.exec(location.search) || [])[1] || D.benchOnly, check = D.checkup, shots = D.pictures;
+    const steps = (only ? RIDES.filter(r => only.split(',').includes(r.id)).length : RIDES.length) + (!only || only.includes('features') ? FEATURES.length : 0) + (check ? check.steps(only) : 0) + (shots ? shots.steps(only) : 0); let done = 0;
     const progress = text => { status.textContent = text; bar.style.width = Math.round(done++ / steps * 100) + '%'; };
     el.className = 'on running';
     window.addEventListener('keydown', e => { e.stopImmediatePropagation(); if (e.code === 'Escape') location.reload(); else if (bench.running) e.preventDefault(); }, true);
     window.addEventListener('beforeunload', () => { bench.running = false; });
     window.animate = () => {}; window.pollPad = () => {};      // the benchmark draws every frame itself, and ignores the controller
     window.saveSetting = () => {}; BOT.on = true; BOT.god = true; setView('off');
+    safe(() => { mirror.mode = 0; });                            // (no rear-view mirror: it would draw everything twice)
     const res = { version: GAME_VERSION, date: new Date().toISOString(), device: device(), rides: [], features: null, screenHz: null, tabHidden: false };
     document.addEventListener('visibilitychange', () => { if (bench.running) res.tabHidden = true; });
     try {
@@ -521,6 +522,7 @@
       }
       if (!only || only.split(',').includes('features')) res.features = await runFeatures(name => progress('Cost of: ' + name));
       if (check && (!only || /glitches|missions|roads|sound/.test(only))) res.check = await check.run(only, progress);
+      if (shots && shots.steps(only)) res.shots = await shots.run(progress);
     } catch (e) { bench.failed = e.message; D.problem('error', 'Benchmark stopped: ' + e.message, e.stack); }
     if (res.rides.length) {
       res.fps = r1(Math.exp(mean(res.rides.map(r => Math.log(r.fps)))));                     // the geometric mean: every ride counts the same
@@ -549,6 +551,8 @@
   }
   function showBench(r) {
     const el = $('diag-bench'); el.className = 'on';
+    $('db-title').textContent = r.shots ? 'PICTURES' : 'CHECK-UP'; $('db-shots').style.display = r.shots && r.shots.files.length ? '' : 'none';
+    if (r.shots) { $('db-out').innerHTML = D.pictures.html(r); return; }
     const check = (r.check ? D.checkup.html(r.check) : '') + (D.play ? D.play.html() : '');
     if (!r.rides.length) { $('db-out').innerHTML = r.check ? check : '<p>The check-up could not run: ' + esc(bench.failed || 'unknown reason') + '</p>'; return; }
     const was = id => { const o = r.before && r.before.rides.find(q => q.id === id); return o && o.fps; };
@@ -559,7 +563,7 @@
       (r.features ? '<h3>What each feature costs</h3><p>On the clan road, where a frame takes ' + r.features.ms.toFixed(1) + ' ms. Differences under ' + Math.max(0.05, r.features.noise * 2).toFixed(2) + ' ms are too small to measure.</p><div class="db-cost">' + r.features.list.map(f => '<span>' + esc(f.name) + '</span><i><u style="width:' + Math.max(0, Math.min(100, f.share)) + '%"></u></i><b>' + f.ms.toFixed(2) + ' ms</b>').join('') + '</div>' : '');
   }
   D.kit = { r1, r2, mean, safe, esc, gl, nextFrame, go, riders, groundAt, checkGl, hook, where };      // for checkup.js and playlog.js
-  D.startBenchmark = () => { try { sessionStorage.setItem('mh.bench', '1'); location.reload(); } catch (e) { location.search = '?benchmark=1'; } };
+  D.startBenchmark = only => { try { sessionStorage.setItem('mh.bench', only || '1'); location.reload(); } catch (e) { location.search = '?benchmark=1' + (only ? '&rides=' + only : ''); } };
 
   // ================================================================ 8. MENU PAGES ==============================================================
   pageEls.diag = $('page-diag'); pageEls.padtest = $('page-padtest');
@@ -588,9 +592,10 @@
     $('pt-log').innerHTML = moves.test.slice(-8).reverse().map(m => '<li' + (m.note ? ' class="bad"' : '') + '><b>' + esc(m.got.map(q => q.name).join(' + ') || 'Nothing') + '</b>' + (m.note ? ' (' + esc(m.note) + ')' : '') + ' from ' + esc(m.sent.map(q => q.name + ' ' + q.from + ' to ' + q.to).join(', ')) + '</li>').join('') || '<li>Your moves show up here.</li>';
   }
   const click = (id, f) => $(id).addEventListener('click', e => { e.currentTarget.blur(); f(e.currentTarget); });
-  click('diag-mark', b => { mark(); say(b, 'MARKED'); renderPage(true); }); click('diag-copy', copyReport); click('diag-save', saveReport); click('diag-bench-btn', () => D.startBenchmark());
+  click('diag-mark', b => { mark(); say(b, 'MARKED'); renderPage(true); }); click('diag-copy', copyReport); click('diag-save', saveReport); click('diag-bench-btn', () => D.startBenchmark()); click('diag-shots-btn', () => D.startBenchmark('pictures'));
   click('pt-copy', copyReport); click('pt-back', () => openPage('diag'));
-  click('db-copy', copyReport); click('db-save', saveReport); click('db-again', () => D.startBenchmark());
+  click('db-copy', copyReport); click('db-save', saveReport); click('db-again', () => D.startBenchmark(bench.result && bench.result.shots ? 'pictures' : ''));
+  click('db-shots', async b => { say(b, 'PACKING'); await D.pictures.save(bench.result); say(b, 'SAVED TO YOUR DOWNLOADS'); });
   click('db-close', () => { if (/[?&]benchmark/.test(location.search)) location.href = location.pathname; else location.reload(); });
   $('diag-view').addEventListener('change', e => { setView(e.target.value); e.target.blur(); });
 

@@ -812,6 +812,11 @@
         <button id="diag-bench-btn" class="secondary">RUN CHECK-UP</button>
       </div>
       <div class="opt-group">
+        <div class="opt-title">Pictures</div>
+        <p>Rides through every level and mission and saves pictures and short clips of what your graphics card really draws, in one file to send. It takes about two minutes and ends your ride.</p>
+        <button id="diag-shots-btn" class="secondary">TAKE PICTURES</button>
+      </div>
+      <div class="opt-group">
         <div class="opt-title">Speed</div>
         <p id="diag-speed"></p>
         <label class="check-row">Show while riding (F3) <select id="diag-view"><option value="off">Nothing</option><option value="speed">Speed</option><option value="ride">Ride and riders</option><option value="pad">Controller</option></select></label>
@@ -847,7 +852,7 @@
   </div>
   <div id="diag-bench">
     <div class="db-run"><b>Check-up</b><span id="db-status"></span><i><u id="db-bar"></u></i><small>Leave this tab open and in front. Esc stops it.</small></div>
-    <div class="db-done"><h2>CHECK-UP</h2><div id="db-out"></div><div class="db-acts"><button id="db-copy">COPY REPORT</button><button id="db-save">SAVE REPORT FILE</button><button id="db-again">RUN AGAIN</button><button id="db-close">BACK TO THE GAME</button></div></div>
+    <div class="db-done"><h2 id="db-title">CHECK-UP</h2><div id="db-out"></div><div class="db-acts"><button id="db-shots" style="display:none">SAVE PICTURES</button><button id="db-copy">COPY REPORT</button><button id="db-save">SAVE REPORT FILE</button><button id="db-again">RUN AGAIN</button><button id="db-close">BACK TO THE GAME</button></div></div>
   </div>
 
   <div id="page-settings" class="overlay">
@@ -991,6 +996,7 @@
   <script src="campaign/ui.js?v=4.6.1" defer></script>
   <script src="diagnostics/diagnostics.js?v=4.6.1" defer></script>
   <script src="diagnostics/checkup.js?v=4.6.1" defer></script>
+  <script src="diagnostics/capture.js?v=4.6.1" defer></script>
   <script src="diagnostics/playlog.js?v=4.6.1" defer></script>
 </body>
 </html>

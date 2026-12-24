@@ -7,6 +7,7 @@ v4.6.1
 - Riders are no longer shoved backwards through things, and one that has to be moved to open ground is only moved while you are not looking at it, unless nothing else has worked.
 - Riders steer round parked trucks.
 - Fixed: brushing the edge of a roof, crate or dock from below in mid-air could throw a bike (yours too) as high as a house. Ordinary riding, jumps and landings are exactly as before.
+- New: TAKE PICTURES on the Diagnostics page. It goes through every level and mission and saves what your graphics card really draws: about 40 pictures (levels at different times of day, missions, close-ups of the bike, the garage, an explosion), four sets of eight frames in a row to catch shimmer, and four short video clips. SAVE PICTURES puts them in one file to send, so graphics and shading can be worked on from your real picture. Every scene is set up the same way each time, so pictures from before and after a change can be compared.
 
 v4.5.9
 - The Giant Tree's ramp is built of real weathered boards now: photographed wood with bumps that catch the light, every board different, a pale worn riding line, damp patches, moss along the trunk, a timber along the open edge, and log ends and braces holding it up. The exit roads match, and the trunk has proper bark up close.
