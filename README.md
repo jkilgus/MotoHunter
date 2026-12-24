@@ -90,6 +90,8 @@ On a controller, the left stick steers, the right stick moves the camera, **Y** 
 
 Your rear tyre has only so much grip, and cornering, gas and brake all share it. A hard corner holds with up to about half throttle. With more, the back end slides out until you ease off. At walking pace, full steer and full throttle spin the bike round in a power turn. Patches of stony dirt with dry weeds have much less grip, so watch for them.
 
+Hold the stick back and accelerate from a slower speed for a small wheelie. You can turn a little while the front wheel is up. Ease off the gas or the stick to set it down.
+
 ### On a phone
 
 Hold the phone sideways. Your left thumb steers: put it down anywhere on the left side and a stick appears (push up or down to lean in the air or tilt the glider). Your right thumb works the throttle lever on the right edge. Above the line is gas, and it stays where you leave it, so your thumb is free for **FIRE** and **GLIDER**. Below the line is the brake, which springs back when you let go. In the story, **LOCK** picks a target and **JET** sweeps the wings back and lights the boosters. The buttons along the top pause, change the camera, switch to first person, reset the bike and go fullscreen. Drag an empty part of the screen to look around.
@@ -119,7 +121,7 @@ For scripts: `?benchmark=1` runs the check-up when the page opens (`&rides=wavy,
 ## Files
 
 - `index.html` is the page, with the menus and the on-screen display.
-- `Dirtbike3D_v4.6.7.js` is the game itself: terrain, physics, riders, AI, weapons and the first mission.
+- `Dirtbike3D_v4.6.9.js` is the game itself: terrain, physics, riders, AI, weapons and the first mission.
 - `campaign/` holds the story:
   - `missions.js` is missions 2 to 10, written as short scripts: places, waves, radio lines and cutscenes. Start here to change a mission.
   - `engine.js` runs them: enemy behavior, radar, targeting, radio voices, trucks, jets, checkpoints.
