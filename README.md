@@ -32,7 +32,7 @@ Ten missions, set in a 1970s that never quite happened. The Cat Slash clan charg
 - Scrap from the road buys armor, tires, guns and a second jet at Rosie's garage, between missions.
 - Pike rides with you for most of it.
 - Every mission has checkpoints, a story card before it and a receipt after it.
-- The radio is spoken out loud with your browser's own voices. The mute key turns it off with the rest of the sound.
+- The radio is spoken out loud, and everybody on it has a recorded voice of their own. The mute key turns it off with the rest of the sound.
 
 ## Movement first
 
@@ -113,7 +113,7 @@ For scripts: `?benchmark=1` runs the check-up when the page opens (`&rides=wavy,
 ## Files
 
 - `index.html` is the page, with the menus and the on-screen display.
-- `Dirtbike3D_v4.6.1.js` is the game itself: terrain, physics, riders, AI, weapons and the first mission.
+- `Dirtbike3D_v4.6.2.js` is the game itself: terrain, physics, riders, AI, weapons and the first mission.
 - `campaign/` holds the story:
   - `missions.js` is missions 2 to 10, written as short scripts: places, waves, radio lines and cutscenes. Start here to change a mission.
   - `engine.js` runs them: enemy behavior, radar, targeting, radio voices, trucks, jets, checkpoints.
@@ -122,7 +122,8 @@ For scripts: `?benchmark=1` runs the check-up when the page opens (`&rides=wavy,
   - `ui.js` and `campaign.css` are the title screen, road map, story cards, garage and receipts.
 - `diagnostics/` holds the reports, checks, controller test, check-up, picture taker and play log. It wraps the game's functions from outside, so the game runs without it.
 - `textures/` holds the wood photos for the Giant Tree's ramp.
-- `music/` and `sound/` hold the soundtrack and the title voice.
+- `music/` and `sound/` hold the soundtrack and the title voice. `sound/voice/` holds the recorded radio lines, one folder per character.
+- `tools/voice/` makes those recordings. After changing or adding a radio line, run `node tools/voice/lines.js --check` to see what is missing and `render.py` to record it (the steps are at the top of that file). Until then the browser's own voice reads the new line.
 - `manifest.json` and `icons/` let phones add the game to the home screen.
 - `ChangeLog.txt` lists what changed in each version.
 - `CREDITS.md` lists art, audio and code by other people, with their licenses.
