@@ -100,7 +100,7 @@ On iPhone, tap **Share > Add to Home Screen** to play full screen. Phones use a 
 
 ## Running it yourself
 
-The game is plain HTML and JavaScript with no build step. It uses [three.js](https://threejs.org/) r128, loaded from a CDN, so you need an internet connection. To run a local copy, download the repository and open `index.html` in your browser. Keep the `.js` file and the `campaign`, `diagnostics`, `music`, `sound`, `textures` and `weapons` folders next to it.
+The game is plain HTML and JavaScript with no build step. It uses [three.js](https://threejs.org/) r128, loaded from a CDN, so you need an internet connection. To run a local copy, download the repository and open `index.html` in your browser. Keep the `.js` files (the game and `trees.js`) and the `campaign`, `diagnostics`, `music`, `sound`, `textures` and `weapons` folders next to it.
 
 Versions still being worked on (open pull requests) can be played from the [previews page](https://jkilgus.github.io/MotoHunter/preview/). They share saved settings and profiles with the live game in the same browser.
 
@@ -119,7 +119,7 @@ For scripts: `?benchmark=1` runs the check-up when the page opens (`&rides=wavy,
 ## Files
 
 - `index.html` is the page, with the menus and the on-screen display.
-- `Dirtbike3D_v4.7.0.js` is the game itself: terrain, physics, riders, AI, weapons and the first mission.
+- `Dirtbike3D_v4.7.2.js` is the game itself: terrain, physics, riders, AI, weapons and the first mission.
 - `campaign/` holds the story:
   - `missions.js` is missions 2 to 10, written as short scripts: places, waves, radio lines and cutscenes. Start here to change a mission.
   - `engine.js` runs them: enemy behavior, radar, targeting, radio voices, trucks, jets, checkpoints.
@@ -128,6 +128,7 @@ For scripts: `?benchmark=1` runs the check-up when the page opens (`&rides=wavy,
   - `ui.js` and `campaign.css` are the title screen, road map, story cards, garage and receipts.
 - `weapons/` holds the newer weapons: `tires.js` (tires that can be shot out) and `rockets.js`. The numbers to tune are at the top of each file.
 - `diagnostics/` holds the reports, checks, controller test, check-up, picture taker and play log. It wraps the game's functions from outside, so the game runs without it.
+- `trees.js` covers the Giant Tree and the big trees along the road in fir boughs. Its picture, `textures/boughs.webp`, holds four boughs painted from photographed twigs by `tools/trees/boughs.py`.
 - `textures/` holds the photos on every surface: `surfaces.jpg` packs 18 of them (planks, tin, rust, brick, bark, mud, grass, snow and so on), `surfaces_normal.jpg` their bumps, and `planks*.jpg` are the Giant Tree's ramp. Browsers don't let a page opened straight from disk read them, so there the game falls back to its plain drawn surfaces.
 - `music/` and `sound/` hold the soundtrack and the title voice. `sound/voice/` holds the recorded radio lines, one folder per character.
 - `tools/voice/` makes those recordings. After changing or adding a radio line, run `node tools/voice/lines.js --check` to see what is missing and `render.py` to record it (the steps are at the top of that file). Until then the browser's own voice reads the new line.

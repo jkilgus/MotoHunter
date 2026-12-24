@@ -2,6 +2,12 @@ MOTO HUNTER - CHANGE LOG
 Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
+v4.7.2
+- The Giant Tree has real branches now. Its green used to be five plain cones with one small pattern repeated all over them. Now it is covered in thousands of big fir boughs, painted from photos of real fir twigs, that lie over each other. Each has its own size, tilt and shade, so no pattern repeats, and they are big and simple enough to read at speed.
+- From below you see limbs and hanging needles, boughs hang down the outside of the ramp, and each exit road leaves through a leafy tunnel.
+- The big trees along the road got the same boughs.
+- Opened straight from disk, where a browser can't load the picture, the trees are plain green as before.
+
 v4.7.0
 - One benchmark instead of two: RUN CHECK-UP on the Diagnostics page now also takes the pictures and video clips, and SAVE EVERYTHING puts all of it in one file to send: frame rates, what each feature costs, glitches found, pictures, clips, the play log and the report.
 - The check-up measures what the photo textures cost, on every one of its seven rides and in the list of features.

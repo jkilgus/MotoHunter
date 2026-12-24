@@ -1,4 +1,4 @@
-// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.7.0.js | Version 4.7.0 | Built 2026-12-24 10:02 EST (America/New_York) | Author: James Bjarne Kilgus
+// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.7.2.js | Version 4.7.2 | Built 2026-12-24 10:30 EST (America/New_York) | Author: James Bjarne Kilgus
 /* ============================================================================
    3D DIRTBIKE HILLS
 
@@ -88,7 +88,7 @@ const MANUAL_SHIFT_COOLDOWN = 45;  // physics steps
 const CAMP = { obstacles: [], obsVersion: 0 };
 const BOT = { on: false, controls: null, god: false, auto: null, log: [] };
 function botEvent(type, msg) { if (!BOT.on) return; BOT.log.push({ t: Math.round(simTime * 100) / 100, type, msg }); if (BOT.log.length > 3000) BOT.log.shift(); }   // the bot's event log (does nothing in normal play)   // the test interface, see the BOT INTERFACE section near the end
-const GAME_VERSION = '4.7.0';        // shown on the title screen (see the version rule at the top of this file)
+const GAME_VERSION = '4.7.2';        // shown on the title screen (see the version rule at the top of this file)
 const GRAVITY = 0.34;
 const BIKE_MASS = 2.5;             // heavier = engine/brake/drag forces change speed more slowly (more momentum feel)
 const DRIVE_FORCE = 0.22;          // wheel push per step in top gear at peak torque (shorter gears multiply it)
@@ -5272,6 +5272,7 @@ function makeBarkMaterial(finer = 1) {
   };
   return mat;
 }
+const FOREST = [];                                     // every roadside tree: { x, y, z, sc }
 (function buildRoadScenery() {
   let seed = 7;
   const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -5344,19 +5345,15 @@ function makeBarkMaterial(finer = 1) {
     const x = p.x - p.tz * off, z = p.z + p.tx * off;
     if (rnd() < 0.3) tryRock(x, z, false);
   }
-  // trees: a trunk and two cones of needles, drawn instanced
+  // trees: the trunks, drawn instanced (trees.js puts the needles on them)
   const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.45, 0.65, 4, 12, 6), gritty(makeBarkMaterial(), { photo: SURF.bark, size: 9, wear: 0.85, bump: 1.4, world: true }), Math.max(1, trees.length));
-  const crown1 = new THREE.InstancedMesh(new THREE.ConeGeometry(3.0, 6.5, 8), gritty(new THREE.MeshStandardMaterial({ color: 0x2f5d34, roughness: 0.95 }), { photo: SURF.leaves, size: 7, bump: 2.2, world: true }), Math.max(1, trees.length));
-  const crown2 = new THREE.InstancedMesh(new THREE.ConeGeometry(2.1, 5, 8), gritty(new THREE.MeshStandardMaterial({ color: 0x3a6f3c, roughness: 0.95 }), { photo: SURF.leaves, size: 7, bump: 2.2, world: true }), Math.max(1, trees.length));
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v3 = new THREE.Vector3(), sc3 = new THREE.Vector3();
   trees.forEach((t, i) => {
     sc3.set(t.sc, t.sc, t.sc);
     trunk.setMatrixAt(i, m4.compose(v3.set(t.x, t.y + 2 * t.sc, t.z), q.identity(), sc3));
-    crown1.setMatrixAt(i, m4.compose(v3.set(t.x, t.y + 6.2 * t.sc, t.z), q.identity(), sc3));
-    crown2.setMatrixAt(i, m4.compose(v3.set(t.x, t.y + 10.0 * t.sc, t.z), q.identity(), sc3));
+    FOREST.push(t);
   });
-  trunk.count = crown1.count = crown2.count = trees.length;
-  [trunk, crown1, crown2].forEach(m => { m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; roadGroup.add(m); });
+  trunk.count = trees.length; trunk.castShadow = trunk.receiveShadow = true; trunk.frustumCulled = false; roadGroup.add(trunk);
   // Repair pickups: a wheel-sized sphere with a wrench on it, tucked on the far side of some trees (away from the road). Ride into one for +5 hp.
   const wrenchTex = (() => {
     const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
@@ -8637,8 +8634,7 @@ function makePlankMaterial(color, width = 0, moss = 0) {
   };
   return mat;
 }
-// The giant tree's look: a bark trunk, the wooden spiral ramp, the exit roads, and hollow cones of needles (one per branch cluster) with a gap
-// wherever an exit road leaves. Nothing here casts a shadow (the tree is far bigger than the shadow maps).
+// The giant tree's look: a bark trunk, the wooden spiral ramp and the exit roads (its needles are in trees.js). Nothing here casts a shadow (the tree is far bigger than the shadow maps).
 (function buildGiantTree() {
   const TWO = Math.PI * 2, y0 = GT.y0, R = GT.R, out = GT.R + GT.Wr;
   const solid = (c, r = 0.95) => new THREE.MeshStandardMaterial({ color: c, roughness: r, side: THREE.DoubleSide });
@@ -8740,22 +8736,6 @@ function makePlankMaterial(color, width = 0, moss = 0) {
     const sd2 = sd.map(([a, b]) => [[a[0] + 2 * H * -sa, a[1], a[2] + 2 * H * ca], [b[0] + 2 * H * -sa, b[1], b[2] + 2 * H * ca]]);
     band(tp, roadMat); band(un, underMat); band(sd, sideMat, true); band(sd2, sideMat, true);
   }
-  // the branch clusters: hollow cones of needles, split into arcs so each exit road has a gap through every cluster it passes
-  const greens = [0x2f5d34, 0x3a6f3c, 0x2a5530, 0x366a38, 0x2f5d34];
-  GT.tiers.forEach((t, i) => {
-    const rin = t.Rin + i * 2;                           // the clusters overlap in height, so their inner walls may not stand in the same place (they would flicker through each other)
-    const prof = [new THREE.Vector2(rin, t.b), new THREE.Vector2(t.Rb, t.b), new THREE.Vector2(rin, t.b + t.H), new THREE.Vector2(rin, t.b)];
-    const gaps = GT.exits.filter(e => e.yb >= t.b - 150 && e.yb <= t.b + t.H).map(e => { const hw = 0.5 * (46 / ((t.Rin + t.Rb) / 2)) + 0.045; let a = ((e.phi - hw) % TWO + TWO) % TWO; return [a, a + 2 * hw]; }).sort((a, b) => a[0] - b[0]);
-    const arcs = []; let from = 0;
-    if (!gaps.length) arcs.push([0, TWO]);
-    else { for (const g of gaps) { if (g[0] > from) arcs.push([from, g[0]]); from = g[1]; } if (from < TWO) arcs.push([from, TWO]); }
-    const mat = gritty(solid(greens[i % greens.length], 0.95), { photo: SURF.leaves, size: 34, bump: 2.4, faces: true, world: true });
-    for (const [a, b] of arcs) {
-      const geo = new THREE.LatheGeometry(prof, Math.max(6, Math.ceil((b - a) / TWO * 72)), Math.PI / 2 - b, b - a);
-      const m = new THREE.Mesh(geo, mat); m.position.set(GT.cx, y0, GT.cz); add(m);
-    }
-  });
-  const tip = new THREE.Mesh(new THREE.ConeGeometry(1.0 * GT.sc, 2.6 * GT.sc, 24), gritty(solid(0x2f5d34, 0.95), { photo: SURF.leaves, size: 34, bump: 2.4, faces: true, world: true })); tip.position.set(GT.cx, y0 + 11.2 * GT.sc, GT.cz); add(tip);
   ROAD_OBS.push({ r: R + 1.2, tree: true, x: GT.cx, z: GT.cz, y0: y0 - 3, y1: y0 + 10.9 * GT.sc });          // the trunk and core are solid
 })();
 // ---- Seeing things coming: every AI rider, in every level and mission, looks along several headings ahead and steers onto the
