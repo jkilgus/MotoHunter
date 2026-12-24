@@ -44,7 +44,7 @@ window.DIAG = (() => {
   }
   // A benchmark run (from its button, or ?benchmark=1) needs the same dice every time, and the campaign keeps its own copy of Math.random as it loads
   D.autoBench = /[?&]benchmark/.test(location.search);
-  try { if (sessionStorage.getItem('mh.bench')) { sessionStorage.removeItem('mh.bench'); D.autoBench = true; } } catch (e) {}
+  try { const b = sessionStorage.getItem('mh.bench'); if (b) { sessionStorage.removeItem('mh.bench'); D.autoBench = true; if (b !== '1') D.benchOnly = b; } } catch (e) {}      // (benchOnly: which part of it to run)
   if (D.autoBench) {
     let seed = 7;
     Math.random = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };

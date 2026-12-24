@@ -285,10 +285,10 @@
         if (g(brg) > 0.62) { let bs = 1e9; for (const a of LOOK) { const v = g(brg + a) + Math.abs(a) * 0.22; if (v < bs) { bs = v; ai.slopeOff = a; } } ai.slopeT = 20; brg += ai.slopeOff; }
       }
     }
-    CAMP.syncObstacles(); const h = o.rail ? brg : avoidObstacles(r, brg, sp), err = wrapAngle(h - s.yaw), boxed = !o.rail && !!ai.avoidBoxed;
-    const w = Math.min(want, ai.top * (ai.over || 1)) * (1 - Math.min(1, Math.abs(err) / 1.3) * 0.5) / K, n = getTerrainNormal(s.pos.x, s.pos.z), slope = Math.atan2(n.x * sy + n.z * cy, n.y), pe = s.pitch - slope, gas = sp < w && !boxed;
+    CAMP.syncObstacles(); const h = o.rail ? brg : avoidObstacles(r, brg, sp), err = wrapAngle(h - s.yaw), boxed = !o.rail && !!ai.avoidBoxed, room = boxed ? Math.max(6, (ai.avoidFree || 0) * 1.1) : 1e9;      // short of room: only as fast as it can still stop
+    const w = Math.min(want, room, ai.top * (ai.over || 1)) * (1 - Math.min(1, Math.abs(err) / 1.3) * 0.5) / K, n = getTerrainNormal(s.pos.x, s.pos.z), slope = Math.atan2(n.x * sy + n.z * cy, n.y), pe = s.pitch - slope, gas = sp < w;
     if (gas && s.grounded && w - sp > 1) { const a = perStep(ai.push || 0.05); s.vel.x += sy * a; s.vel.z += cy * a; }        // a hidden helping hand, so a chase stays a chase
-    return { gas, brake: boxed ? sp > 5 : sp > w * 1.2 + 2, steer: clamp(err * (boxed ? 3.2 : 2.5), -1, 1), pitchUp: pe > 0.14, pitchDown: pe < -0.14 };
+    return { gas, brake: sp > w * 1.2 + (boxed ? 0.5 : 2), steer: clamp(err * (boxed ? 3.2 : 2.5), -1, 1), pitchUp: pe > 0.14, pitchDown: pe < -0.14 };
   }
 
   CAMP.drive = drive;
@@ -382,13 +382,36 @@
       if (ai.act) ai.act(r); if (s.crashed) return;
       if (!ai.mute) { shoot(r, ai.foe, g.o || {}); punch(r); } else stepGun(r, [false, false], true);
       if (!isFinite(g.x + g.z + g.v)) { g.x = s.pos.x + Math.sin(s.yaw) * 40; g.z = s.pos.z + Math.cos(s.yaw) * 40; g.v = 30; if (BOT.on) botEvent('bad-goal', r.kind + ' ' + ai.brain + ' ' + ai.tac.n); } const c = drive(r, g.x, g.z, g.v, g.o); if (g.v <= 0) { c.gas = false; c.brake = Math.hypot(s.vel.x, s.vel.z) > 0.5; c.steer *= 0.3; }
-      // stuck: back off and turn; after a few goes hop to clear ground out of sight
-      const sp = Math.hypot(s.vel.x, s.vel.z); ai.stuck = g.v > 8 && sp < 1.3 ? ai.stuck + 1 : Math.max(0, ai.stuck - 2);
-      if (ai.stuck > stepsFor(100)) { ai.stuck = 0; ai.stuckN = (ai.stuckN || 0) + 1; botEvent('stuck', r.kind + ' at ' + s.pos.x.toFixed(0) + ',' + s.pos.z.toFixed(0)); s.pos.x -= Math.sin(s.yaw) * 3; s.pos.z -= Math.cos(s.yaw) * 3; s.yaw = wrapAngle(s.yaw + 1.6 + rnd()); s.vel.set(0, 0, 0); if (ai.stuckN > 2) { ai.stuckN = 0; hop(r); } }
+      // pinned against something: look all the way round for the way out, swing the bike to it and ride clear before going on
+      const sp = Math.hypot(s.vel.x, s.vel.z), slow = g.v > 8 && sp < 1.3; ai.pin = slow ? (ai.pin || 0) + 1 : Math.max(0, (ai.pin || 0) - 2);
+      if (!ai.out && ai.pin > stepsFor(16)) {
+        if (!ai.pinAt || Math.hypot(ai.pinAt.x - s.pos.x, ai.pinAt.z - s.pos.z) > 45) { ai.pinAt = { x: s.pos.x, z: s.pos.z }; ai.pinN = 0; ai.tried = []; }
+        ai.pin = 0; ai.pinN++; if (ai.pinN > (inView(r) ? 9 : 4)) { ai.pinAt = null; hop(r); return; } ai.out = wayOut(r, g);
+      }
+      if (ai.out) rideOut(r, c, sp);
+      ai.stuck = slow ? ai.stuck + 1 : Math.max(0, ai.stuck - 2); if (ai.stuck > stepsFor(100)) { ai.stuck = 0; botEvent('stuck', r.kind + ' at ' + s.pos.x.toFixed(0) + ',' + s.pos.z.toFixed(0)); }
       if (ai.ally && !ai.stay) { const d = dist2(player.state.pos, s.pos); if (d > (ai.leash || 330)) hop(r); }
       r.gas = c.gas; groundRefY = -1e9; stepRider(r, c);
     } finally { groundRefY = -1e9; }
   };
+  // the best way out of a tight spot: every direction is tried a bike length at a time, against walls and steep ground; open ones win, then the ones toward the goal
+  function wayOut(r, g) {
+    const s = r.state, ai = r.ai, goal = Math.atan2(g.x - s.pos.x, g.z - s.pos.z), pull = 6 / ai.pinN, y0 = getTerrainHeight(s.pos.x, s.pos.z); let best = s.yaw + Math.PI, bs = -1e9, len = 0;
+    for (let i = 0; i < 24; i++) {
+      const a = goal + i / 24 * TAU, sx = Math.sin(a), sz = Math.cos(a); let y = y0, k = 1;
+      for (; k <= 18; k++) { const x = s.pos.x + sx * k, z = s.pos.z + sz * k, h = getTerrainHeight(x, z); if (h - y > 0.45 || y - h > 1.1 || bumps(x, h + 1, z)) break; y = h; }
+      const v = k + pull * Math.cos(a - goal) + rnd() * 2 - (ai.tried.some(t => Math.abs(wrapAngle(t - a)) < 0.4) ? 9 : 0); if (v > bs) { bs = v; best = a; len = k; }
+    }
+    ai.tried.push(best); return { a: best, len: Math.max(3, len - 3), x: s.pos.x, z: s.pos.z, t: 2.2, idle: 0 };
+  }
+  const probe = { pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 } }, bumps = (x, y, z) => { const p = probe.pos; p.x = x; p.y = y; p.z = z; CAMP.collide(probe); return Math.hypot(p.x - x, p.z - z) > 0.01 || obstacleAt(x, y, z, 0.8); };      // would a bike be pushed away here?
+  function rideOut(r, c, sp) {
+    const s = r.state, o = r.ai.out, err = wrapAngle(o.a - s.yaw); o.t -= DT; if (o.t <= 0 || Math.hypot(s.pos.x - o.x, s.pos.z - o.z) > o.len) { r.ai.out = null; r.ai.avoidT = 0; return; }
+    if (sp < 4 && Math.abs(err) > 0.12) s.yaw += clamp(err, -3.6 * DT, 3.6 * DT);                                   // a foot down and the bike swung round on the spot
+    c.gas = Math.abs(err) < 0.5 && sp * K < 34; c.brake = Math.abs(err) >= 0.5 && sp > 1; c.steer = clamp(err * 2.5, -1, 1);
+    o.idle = c.gas && sp < 0.8 ? o.idle + DT : 0; if (o.idle > 0.6) { r.ai.out = null; r.ai.pin = stepsFor(16); }                                // that way is shut after all: try another
+  }
+  const inView = r => { const p = r.state.pos, q = camera.position, d = Math.hypot(p.x - q.x, p.z - q.z), f = camera.getWorldDirection(_view); return d < 160 && ((p.x - q.x) * f.x + (p.z - q.z) * f.z) > 0.6 * d; }, _view = new THREE.Vector3();
   // quietly move a rider to open ground: behind the camera for friends, along its route for runners
   function hop(r) {
     const ai = r.ai, ps = player.state, hp = r.health, own = ai.foe; let x, z, yaw = ps.yaw, y;
