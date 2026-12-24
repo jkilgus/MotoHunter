@@ -114,6 +114,18 @@ const STEERING = {
   airLeanPull: 0.04,      // how readily the bike leans over in the air
   barDisplay: 0.14,       // extra handlebar turn shown at speed so you can see the steering (visual only)
 };
+// Your own bike turns tighter and leans further than the AI riders' (their handling is what the missions are balanced around)
+const PLAYER_STEERING = Object.assign({}, STEERING, {
+  lockAngle: 0.75, gripBase: 0.0125, gripGain: 0.0215,      // about 30% more cornering grip at speed
+  leanMax: 0.95,                                            // (rad, ~54 degrees)
+});
+// How the stick feels: near the middle it is gentle, so small moves make small corrections, and it catches up toward the edge (all the way
+// over is still a full turn). The faster you ride, the gentler the middle. softness 0 = straight line, 1 = nothing at all near the middle.
+const STICK_CURVE = { slow: 0.25, fast: 0.7, slowMph: 15, fastMph: 65 };
+function stickCurve(x, mph) {
+  const c = STICK_CURVE, soft = c.slow + (c.fast - c.slow) * smoothstep01((mph - c.slowMph) / (c.fastMph - c.slowMph));
+  return x * (1 - soft + soft * x * x);
+}
 // --- How the bike and rider sit on a slope
 // A bike pushed fully flat against a hillside would sit exactly perpendicular to it (like a parked
 // bike). Real riders stay much closer to upright. 0 = stays vertical, 1 = flat against the ground.
@@ -2948,9 +2960,9 @@ function getEnginePowerOutput(rpm) {
 }
 
 // How loud / aggressive the engine SOUNDS (not a physics curve): 0.50 at idle -> 1.00 at 7,000
-// -> 0.87 at 9,000 -> 0 at the limiter.
+// -> 0.87 at 9,000 -> 0.6 at the limiter (a stutter, never silence).
 function getEngineLoudnessFactor(rpm) {
-  if (rpm >= REDLINE_RPM) return 0.0; // Rev limiter cut
+  if (rpm >= REDLINE_RPM) return 0.6; // Rev limiter cut
   if (rpm <= IDLE_RPM) return 0.50;
 
   if (rpm <= PEAK_RPM) {
@@ -3092,8 +3104,23 @@ function createEngineAudio(ctx) {
   mainOsc.start();
   subOsc.start();
 
+  // An ear on the finished sound, for the check that the engine really is running (see checkEngineSound)
+  const ear = ctx.createAnalyser(), heard = new Float32Array(1024);
+  ear.fftSize = 1024;
+  master.connect(ear);
+  let wantLevel = 0;
+
   return {
     comp,   // the shared output stage (other riders' engines plug in here too)
+    // How loud the engine is right now next to how loud it was told to be: about 1 to 3 when all is well, 0 = silent, NaN = broken
+    loudness() {
+      ear.getFloatTimeDomainData(heard);
+      let sum = 0; for (const v of heard) sum += v * v;
+      return Math.sqrt(sum / heard.length) / wantLevel;
+    },
+    // Where every stage stands, for a report when it has gone silent
+    describe: () => 'volume ' + volume.gain.value.toFixed(3) + ' of ' + wantLevel.toFixed(3) + ', out ' + master.gain.value.toFixed(2) + ', effects ' + getAudioOut(ctx).sfx.gain.value.toFixed(2) + ', tone ' + Math.round(tone.frequency.value) + ' Hz, pitch ' + Math.round(mainOsc.frequency.value) + ' Hz, squeeze ' + comp.reduction.toFixed(1) + ' dB',
+    dispose() { for (const o of [mainOsc, subOsc]) { o.stop(); o.disconnect(); } for (const n of [volume, pipeIn, pipeOut, out, reverbSend, reverb, comp, master]) n.disconnect(); },
     // Call every frame. `silent` = muted or crashed. `now` defaults to the context's clock.
     update(rpm, gas, silent, now = ctx.currentTime, snd = BIKES.b125.sound) {
       subGain.gain.setTargetAtTime(snd.sub, now, 0.05);
@@ -3114,7 +3141,8 @@ function createEngineAudio(ctx) {
       const throttleLoad = gas ? 1.0 : 0.32;
       const powerLoudness = Math.pow(Math.max(0.15, powerFactor), 1.35);
       const level = Math.min(0.45, 0.24 * powerLoudness * throttleLoad * Math.sqrt(tuning.power));
-      volume.gain.setTargetAtTime(level * cfg.engineLevel * snd.level, now, 0.03);
+      wantLevel = level * cfg.engineLevel * snd.level;
+      volume.gain.setTargetAtTime(wantLevel, now, 0.03);
 
       // TONE: the muffler filter opens up with rpm and throttle
       tone.frequency.setTargetAtTime((180 + (rpm / REDLINE_RPM) * 650 + (gas ? 480 * powerFactor : 0)) * snd.bright, now, 0.03);
@@ -3219,6 +3247,7 @@ function createAiEngineBus(ctx, outputNode) {
 
   return {
     voices,
+    dispose() { for (const v of voices) for (const o of [v.main, v.sub]) { o.stop(); o.disconnect(); } air.disconnect(); },
     // listener = { pos, vel, forward } (world units); riders = [{ state: { pos, vel, rpm, crashed }, gas }]
     update(listener, riders, silent, now = ctx.currentTime) {
       bus.gain.setTargetAtTime(silent ? 0 : 1, now, 0.05);
@@ -3715,6 +3744,27 @@ function initAudio() {
 function updateEngineSound(rpm, gas, crashed) {
   if (!audio.engine) return;
   audio.engine.update(rpm, gas, audio.muted || crashed, undefined, player.bike.sound);
+  checkEngineSound(audio.muted || crashed || game.paused);
+}
+
+// The engine must never go quiet while it is running. Ten times a second this listens to what really comes out; after a third of a second of
+// silence (or broken numbers, which would keep it silent for good) it builds the engine sound anew and notes what it found in Diagnostics.
+const engineEar = { next: 0, okAt: 0, clock: 0, rebuilt: 0 };
+function checkEngineSound(quiet) {
+  const e = engineEar, now = performance.now(), ctx = audio.ctx;
+  if (now < e.next) return;
+  if (now - e.next > 400) e.okAt = now;                      // back from a hidden tab or a long hitch: start listening afresh
+  e.next = now + 100;
+  const running = ctx.state === 'running' && ctx.currentTime > e.clock;      // (a stopped sound clock is the browser's doing, and new nodes wouldn't help)
+  e.clock = ctx.currentTime;
+  if (quiet || !running || audio.engine.loudness() > 0.15) { e.okAt = now; return; }
+  if (now - e.okAt < 350 || now - e.rebuilt < 3000) return;
+  if (window.DIAG) DIAG.problem('sound', 'Your engine went silent while running, so its sound was restarted', audio.engine.describe());
+  e.rebuilt = e.okAt = now;
+  audio.ai.dispose(); audio.engine.dispose();
+  audio.engine = createEngineAudio(ctx);
+  audio.ai = createAiEngineBus(ctx, audio.engine.comp);
+  applyVolumes();
 }
 
 // Other riders' engines (called once per drawn frame)
@@ -4086,7 +4136,8 @@ function assignKey(actionId, code) {
 // Triggers are analog (half a pull = half the throttle or brake); the left stick steers (side to side; under the glider up / down tilts the wing);
 // the right stick moves the camera. Every button can be rebound in Options > Controls; the sticks and Start are fixed.
 const PAD_NAMES = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'L-Stick', 'R-Stick', 'D-Up', 'D-Down', 'D-Left', 'D-Right', 'Guide'];
-const PAD_DEFAULT = { rearBrake: 0, nose: 1, fire: 2, wheelie: 3, meleeL: 4, meleeR: 5, brake: 6, gas: 7, healthbars: 8, glider: 10, behind: 11, lights: 12, engine: 13, view: 14, camDist: 15 };
+// (Leaning back and forward in the air is on the left stick, so Y and B are free for the camera and the target lock. The hard pull for a wheelie on the ground is D-Right.)
+const PAD_DEFAULT = { rearBrake: 0, target: 1, fire: 2, camDist: 3, meleeL: 4, meleeR: 5, brake: 6, gas: 7, healthbars: 8, glider: 10, behind: 11, lights: 12, engine: 13, view: 14, wheelie: 15 };
 const PAD_STICK_STEER = { left: 'L-Stick ←', right: 'L-Stick →' };     // fixed on the left stick
 const PAD_RESERVED = 9;                                                            // Start always pauses
 const padBindings = {}, padToAction = {};
@@ -4096,6 +4147,14 @@ function savePadBindings() { saveSetting('padBindings', JSON.stringify(padBindin
 function loadPadBindings() {
   let saved = {};
   try { saved = JSON.parse(loadSetting('padBindings', '{}')) || {}; } catch (e) { saved = {}; }
+  // Saved before Y and B were given new jobs, with those buttons still as they came: they get the new jobs too (once; what you set afterwards stays)
+  if (loadSetting('padBindingsV', '1') === '1') {
+    if (saved.wheelie === 3 && saved.nose === 1 && saved.camDist === 15 && !(saved.target >= 0)) {
+      Object.assign(saved, { camDist: 3, target: 1, wheelie: 15, nose: -1 });
+      saveSetting('padBindings', JSON.stringify(saved));
+    }
+    saveSetting('padBindingsV', '2');
+  }
   const taken = new Set();
   for (const a of ACTIONS) {
     let v = typeof saved[a.id] === 'number' ? saved[a.id] : ((a.id in PAD_DEFAULT) ? PAD_DEFAULT[a.id] : -1);
@@ -4522,6 +4581,7 @@ function toggleEngine() {
   if (s.crashed) return;
   s.engineOn = !s.engineOn;
   if (s.engineOn) s.startTimer = stepsFor(40);
+  botEvent('engine', s.engineOn ? 'switched on' : 'switched off');
 }
 
 // ---- Options (opened from the pause menu); choices are remembered between visits
@@ -4817,14 +4877,16 @@ function roadAt(s) {
 // Tree bark: the same trick as the ground grit (a little height field turned into bumps from screen-space slopes, with the pits
 // darkened), but stretched into long vertical furrows that run up the trunk. Sized in world units, so a giant trunk gets
 // proportionally more furrows instead of bigger ones, and every layer fades out before it gets finer than a pixel.
-function makeBarkMaterial() {
-  const mat = new THREE.MeshStandardMaterial({ color: 0x5a3d26, roughness: 0.95 });
+// (`finer`: how many times finer the furrows are than on an ordinary tree; the Giant Tree needs it, because you ride right past its trunk.)
+function makeBarkMaterial(finer = 1) {
+  const mat = new THREE.MeshStandardMaterial({ color: 0x5a3d26, roughness: finer > 1 ? 1 : 0.95 });
+  mat.customProgramCacheKey = () => 'bark' + finer;         // (three.js would otherwise hand every bark the first one's shader)
   mat.onBeforeCompile = shader => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vBark;\nvarying float vBarkSeed;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
       float bsc = length(instanceMatrix[0].xyz);
-      vBark = vec2(atan(position.x, position.z) * 0.55, position.y);
+      vBark = vec2(atan(position.x, position.z) * 0.55, position.y) * ${finer.toFixed(1)};
       vBarkSeed = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453) * 100.0;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
@@ -4846,12 +4908,12 @@ function makeBarkMaterial() {
       }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
       float bFw = length(fwidth(vBark));
-      float bFade = 1.0 - smoothstep(300.0, 1400.0, length(vViewPosition)) * 1.0;
+      float bFade = 1.0 - smoothstep(${finer > 1 ? '900.0, 3500.0' : '300.0, 1400.0'}, length(vViewPosition));
       float bH = barkHeight(vBark, bFw);
-      diffuseColor.rgb *= mix(1.0, 0.55 + 0.9 * bH, bFade);`)
+      diffuseColor.rgb *= mix(1.0, ${finer > 1 ? '0.25 + 1.5 * bH' : '0.55 + 0.9 * bH'}, bFade);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       if (bFade > 0.0) {
-        float gh = bH * 0.8 * bFade;
+        float gh = bH * ${finer > 1 ? '2.4 * smoothstep(0.06, 0.35, abs(dot(normal, normalize(vViewPosition))))' : '0.8'} * bFade;      // (flatter toward the trunk's outline, where bumps would only sparkle)
         vec3 sp = -vViewPosition;
         vec3 sx = dFdx(sp), sy = dFdy(sp);
         vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
@@ -5990,7 +6052,8 @@ function getKeyboardControls() {
   const gasAmt = Math.max(keys[bindings.gas] ? 1 : 0, live ? padVal('gas') : 0, tl ? touchCtl.gas : 0);       // the triggers are analog
   const brakeAmt = Math.max(keys[bindings.brake] ? 1 : 0, live ? padVal('brake') : 0, tl ? touchCtl.brake : 0);
   const kb = (keys[bindings.left] ? 1 : 0) - (keys[bindings.right] ? 1 : 0);
-  const stickSteer = (live ? -pad.lx : 0) + (tl ? -touchCtl.sx : 0);
+  const stick = clamp((live ? -pad.lx : 0) + (tl ? -touchCtl.sx : 0), -1, 1);
+  const stickSteer = player.glider.on ? stick : stickCurve(stick, Math.abs(hudInfo.forwardSpeed) * MPH_PER_UNIT);      // (the wing banks as directly as ever)
   const stickY = (live ? pad.ly : 0) + (tl ? touchCtl.sy : 0);                      // + = stick pulled back (down)
   return {
     gas: gasAmt > 0.02,
@@ -6272,7 +6335,7 @@ function solveWheelPhysics(rider, mountWorld, prevComp, isRear, gas, brake, forw
 //     So a slow bike can turn very tightly and a fast bike turns in wide, smooth arcs.
 //  3. The bike leans so its weight balances the cornering force (more speed or tighter = more lean).
 function applySteeringAndLean(state, controls, forwardSpeed) {
-  const cfg = STEERING;
+  const cfg = state === player.state ? PLAYER_STEERING : STEERING;
   const s = forwardSpeed * POSITION_STEP * TICK_SCALE;   // world distance per step
   const sAbs = Math.abs(s);
 
@@ -7985,28 +8048,104 @@ function stepBossGlide(rider) {
   stepRider(rider, { gas: false, brake: false, steer: clamp(err * 1.6, -1, 1), pitchUp: false, pitchDown: false });
 }
 
+// Weathered boards: photos (textures/planks*.jpg, 13 boards per tile) with real bumps. Every board takes a different piece of the photo and
+// its own shade, so the deck never visibly repeats, and on a deck (width > 0, in world units) the riding line is worn pale, dirt collects in
+// patches and moss creeps in from the edges. The geometry's uv is in world units / PLANK_TILE: u along the boards, v across them.
+// Until the photos have loaded (or if the game was opened straight from disk, where browsers refuse them) it is the plain color it always was.
+const PLANK_TILE = 7;
+const plankTex = { on: { value: 0 }, map: null, normal: null };
+function makePlankMaterial(color, width = 0, moss = 0) {
+  if (!plankTex.map) {
+    let left = 2;
+    const load = file => {
+      const t = new THREE.TextureLoader().load('textures/' + file + '?v=' + GAME_VERSION, () => { if (!--left) plankTex.on.value = 1; });
+      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(GFX_PHONE ? 4 : 8, renderer.capabilities.getMaxAnisotropy());
+      return t;
+    };
+    plankTex.map = load('planks.jpg'); plankTex.normal = load('planks_normal.jpg');
+  }
+  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.88, side: THREE.DoubleSide, map: plankTex.map, normalMap: plankTex.normal });
+  mat.normalScale.set(1.7, 1.7);
+  mat.onBeforeCompile = shader => {
+    shader.uniforms.uWoodOn = plankTex.on;
+    shader.uniforms.uDetailTex = groundDetail.texture;
+    shader.uniforms.uDeck = { value: new THREE.Vector2(width / PLANK_TILE, moss) };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+      uniform float uWoodOn;
+      uniform sampler2D uDetailTex;
+      uniform vec2 uDeck;
+      float pHash(float n) { return fract(sin(n * 12.9898) * 43758.5453); }`)
+      .replace('#include <map_fragment>', `
+      vec2 pDx = dFdx(vUv), pDy = dFdy(vUv);
+      float board = floor(vUv.y * 13.0), bRnd = pHash(board + 3.7);
+      vec2 pUv = vec2(vUv.x + bRnd * 7.31, vUv.y);                                      // (each board slid along by its own amount)
+      vec3 wood = texture2DGradEXT(map, pUv, pDx, pDy).rgb / vec3(0.350, 0.274, 0.208);   // divided by the photo's average: 1 = the plain color
+      float pFw = length(fwidth(vUv));
+      wood *= 1.0 + (pHash(board + 41.3) - 0.5) * 0.42 * (1.0 - smoothstep(0.02, 0.12, pFw));
+      float joint = abs(fract(vUv.x / 1.9 + pHash(board + 17.9)) - 0.5) * 1.9;            // where one board ends and the next begins
+      wood *= mix(1.0, 0.3 + 0.7 * smoothstep(0.0015, 0.005, joint), 1.0 - smoothstep(0.003, 0.012, pFw));
+      if (uDeck.x > 0.0) {
+        float across = vUv.x / uDeck.x;
+        float n1 = texture2D(uDetailTex, vUv * vec2(0.11, 0.045)).r, n2 = texture2D(uDetailTex, vUv * vec2(0.35, 0.19) + 0.37).g;
+        float worn = exp(-pow((across - 0.5 + (n1 - 0.5) * 0.10) / 0.17, 2.0));
+        wood *= 0.80 + 0.30 * worn;
+        wood = mix(wood, wood * vec3(0.52, 0.47, 0.42), smoothstep(0.50, 0.85, n1 * 0.6 + n2 * 0.4) * (1.0 - 0.6 * worn));      // damp and dirt
+        float edge = max(smoothstep(0.26, 0.0, across), 0.55 * smoothstep(0.80, 1.0, across));
+        wood = mix(wood, vec3(0.42, 0.66, 0.34) * (0.45 + 0.55 * wood.g), uDeck.y * edge * smoothstep(0.30, 0.62, n2 + edge * 0.25));   // moss
+      }
+      diffuseColor.rgb *= mix(vec3(1.0), wood, uWoodOn);`)
+      .replace('#include <normal_fragment_maps>', `
+      if (uWoodOn > 0.5) {
+        vec3 mapN = texture2DGradEXT(normalMap, pUv, pDx, pDy).xyz * 2.0 - 1.0;
+        mapN.xy *= normalScale;
+        normal = perturbNormal2Arb(-vViewPosition, normal, mapN, faceDirection);
+      }`);
+  };
+  return mat;
+}
 // The giant tree's look: a bark trunk, the wooden spiral ramp, the exit roads, and hollow cones of needles (one per branch cluster) with a gap
 // wherever an exit road leaves. Nothing here casts a shadow (the tree is far bigger than the shadow maps).
 (function buildGiantTree() {
   const TWO = Math.PI * 2, y0 = GT.y0, R = GT.R, out = GT.R + GT.Wr;
   const solid = (c, r = 0.95) => new THREE.MeshStandardMaterial({ color: c, roughness: r, side: THREE.DoubleSide });
   const add = (m, shadowRecv = true) => { m.castShadow = false; m.receiveShadow = shadowRecv; m.frustumCulled = false; roadGroup.add(m); return m; };
-  const band = (pairs, mat) => {                          // a ribbon through a list of [a, b] point pairs
-    const pos = [], idx = [];
-    pairs.forEach(([a, b]) => pos.push(a[0], a[1], a[2], b[0], b[1], b[2]));
-    for (let i = 0; i < pairs.length - 1; i++) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
-    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
+  const dist3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  // A ribbon through a list of [a, b] point pairs. The boards lie across it (from a to b), or along it with `along` (beams and side boards).
+  // The texture's running length starts over every 40 pairs: kept small, it stays exact however long the ribbon is.
+  const band = (pairs, mat, along = false, u0 = 0) => {
+    const raw = [], ridx = [];
+    pairs.forEach(([a, b]) => raw.push(a[0], a[1], a[2], b[0], b[1], b[2]));
+    for (let i = 0; i < pairs.length - 1; i++) { const k = i * 2; ridx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+    const smooth = new THREE.BufferGeometry(); smooth.setAttribute('position', new THREE.Float32BufferAttribute(raw, 3)); smooth.setIndex(ridx); smooth.computeVertexNormals();
+    const rn = smooth.attributes.normal.array, pos = [], nor = [], uv = [], idx = [];
+    let s = 0;
+    const put = i => {
+      const [a, b] = pairs[i], w = dist3(a, b) / PLANK_TILE, l = s / PLANK_TILE;
+      for (let k = i * 6; k < i * 6 + 6; k++) { pos.push(raw[k]); nor.push(rn[k]); }
+      if (along) uv.push(l, 0, l, w); else uv.push(u0 / PLANK_TILE, l, u0 / PLANK_TILE + w, l);
+    };
+    for (let i = 0; i < pairs.length; i++) {
+      if (i) s += (dist3(pairs[i - 1][0], pairs[i][0]) + dist3(pairs[i - 1][1], pairs[i][1])) / 2;
+      put(i);
+      if (i && i % 40 === 0) { s %= PLANK_TILE; put(i); }
+      if (i < pairs.length - 1) { const k = pos.length / 3 - 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx);
+    smooth.dispose();
     return add(new THREE.Mesh(geo, mat));
   };
+  const beamMat = makePlankMaterial(0x7d5f40), underMat = makePlankMaterial(0x5e4630), sideMat = makePlankMaterial(0x6f5338);
   const P = (rho, phi, y) => [GT.cx + Math.cos(phi) * rho, y, GT.cz + Math.sin(phi) * rho];
   // trunk: the bark shader, one instance, stands to the foot of the crowns; above that a plain core carries the ramp up through the needles
-  const trunkG = new THREE.CylinderGeometry(0.65 * 0.97, 0.65, 4, 48, 8);
-  const trunk = new THREE.InstancedMesh(trunkG, makeBarkMaterial(), 1);
+  const trunkG = new THREE.CylinderGeometry(0.65 * 0.97, 0.65, 4, 48, 8), bark = makeBarkMaterial(24);
+  const trunk = new THREE.InstancedMesh(trunkG, bark, 1);
   trunk.setMatrixAt(0, new THREE.Matrix4().compose(new THREE.Vector3(GT.cx, y0 + 2 * (R / 0.65), GT.cz), new THREE.Quaternion(), new THREE.Vector3(R / 0.65, R / 0.65, R / 0.65)));
   add(trunk, false);
   const coreH = 10.9 * GT.sc - 4 * (R / 0.65);
-  const core = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.97, R * 0.97, coreH, 48, 1, true), solid(0x4a331f));
-  core.position.set(GT.cx, y0 + 4 * (R / 0.65) + coreH / 2, GT.cz); add(core, false);
+  const core = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.65 * 0.97, 0.65 * 0.97, coreH / (R / 0.65), 48, 1, true), bark, 1);
+  core.setMatrixAt(0, new THREE.Matrix4().makeScale(R / 0.65, R / 0.65, R / 0.65).setPosition(GT.cx, y0 + 4 * (R / 0.65) + coreH / 2, GT.cz)); add(core, false);
   // the spiral ramp
   const top = [], under = [], face = [], topIn = [], underIn = [];
   const step = 0.012;
@@ -8017,8 +8156,48 @@ function stepBossGlide(rider) {
     under.push([P(R, phi, yi - 5), P(out, phi, yo - 5)]); underIn.push([P(R - 55, phi, yi - 5), P(R, phi, yi - 5)]);
     face.push([P(out, phi, yo - 5), P(out, phi, yo)]);
   }
-  band(top, solid(0x9b7a52)); band(topIn, solid(0x9b7a52)); band(under, solid(0x5e4630)); band(underIn, solid(0x5e4630)); band(face, solid(0x6f5338));
+  band(top, makePlankMaterial(0x9b7a52, GT.Wr, 0.9)); band(topIn, solid(0x4a3a26)); band(under, underMat); band(underIn, underMat); band(face, sideMat, true);
+  // A timber along the open edge, a hand high (it is only for the eye: you ride off over it as before), with a gap where an exit road leaves
+  const atExit = th => GT.exits.some(e => th >= e.th0 && th <= e.th1 && Math.abs((e.th0 + e.th1) / 2 - th) * out < GT.stripHalf + 2);
+  const KERB = 0.28, KW = 1.1;
+  let kIn = [], kTop = [], kOut = [];
+  const endKerb = () => { if (kTop.length > 1) { band(kIn, beamMat, true); band(kTop, beamMat, true); band(kOut, beamMat, true); } kIn = []; kTop = []; kOut = []; };
+  for (let th = 0; th <= GT.thEnd + 1e-6; th += step / 2) {
+    if (atExit(th)) { endKerb(); continue; }
+    const phi = GT.phi0 - th, y = y0 + GT.h(th) + GT.bankOf(th, out), a = P(out, phi, y + KERB), b = P(out + KW, phi, y + KERB);
+    kIn.push([P(out, phi, y - 0.2), a]); kTop.push([a, b]); kOut.push([b, P(out + KW, phi, y - 1.1)]);
+  }
+  endKerb();
+  // What holds it up: log ends poking out through the side, and braces from the trunk. Built in stretches that are only drawn from nearby.
+  const logG = new THREE.CylinderGeometry(0.8, 0.8, 4, 10); logG.rotateZ(Math.PI / 2);                    // along x, x = away from the trunk
+  const braceG = new THREE.BoxGeometry(1, 2, 2);                                                          // along x, stretched to length
+  { const u = braceG.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * 6, u.getY(i) * 3 / 13); }
+  { const u = logG.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * 0.7, u.getY(i) * 0.57); }
+  const STRETCH = 0.9, SEE = GFX_PHONE ? 600 : 1300;
+  for (let t0 = 0; t0 < GT.thEnd; t0 += STRETCH) {
+    const tm = t0 + STRETCH / 2, mid = new THREE.Vector3(...P(out, GT.phi0 - tm, y0 + GT.h(tm))), logs = [], braces = [];
+    const q = new THREE.Quaternion(), rotY = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), yAxis = new THREE.Vector3(0, 1, 0), zAxis = new THREE.Vector3(0, 0, 1);
+    const n = Math.round(STRETCH * out / 12);
+    for (let i = 0; i < n; i++) {
+      const th = t0 + STRETCH * (i + 0.5) / n; if (th > GT.thEnd) break;
+      const phi = GT.phi0 - th, y = y0 + GT.h(th), yo = y + GT.bankOf(th, out); rotY.setFromAxisAngle(yAxis, -phi);
+      if (GT.h(th) > 4) logs.push(new THREE.Matrix4().compose(new THREE.Vector3(...P(out - 0.4, phi, yo - 2.9)).sub(mid), rotY, one));
+      if (i % 3 === 1 && GT.h(th) > 45) {
+        const lo = P(R - 14, phi, y - 34), hi = P(out - 2, phi, yo - 5), dx = out - 2 - (R - 14), dy = hi[1] - lo[1], len = Math.hypot(dx, dy);
+        q.setFromAxisAngle(zAxis, Math.atan2(dy, dx)).premultiply(rotY);
+        braces.push(new THREE.Matrix4().compose(new THREE.Vector3((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2).sub(mid), q, new THREE.Vector3(len, 1, 1)));
+      }
+    }
+    const near = new THREE.Group();
+    for (const [g, list] of [[logG, logs], [braceG, braces]]) {
+      if (!list.length) continue;
+      const m = new THREE.InstancedMesh(g, beamMat, list.length); list.forEach((mx, i) => m.setMatrixAt(i, mx));
+      m.frustumCulled = false; m.receiveShadow = true; near.add(m);
+    }
+    const lod = new THREE.LOD(); lod.position.copy(mid); lod.addLevel(near, 0); lod.addLevel(new THREE.Object3D(), SEE); roadGroup.add(lod);
+  }
   // the exit roads
+  const roadMat = makePlankMaterial(0x9c7846, GT.stripHalf * 2, 0.35);
   for (const e of GT.exits) {
     const ca = Math.cos(e.phi), sa = Math.sin(e.phi), H = GT.stripHalf, yb = y0 + e.yb, tp = [], un = [], sd = [];
     const at = (al, lat, y) => [GT.cx + ca * al - sa * lat, y, GT.cz + sa * al + ca * lat];
@@ -8026,7 +8205,7 @@ function stepBossGlide(rider) {
     for (let al = out; al < e.rEnd; al += 15) { const a = Math.min(al, e.rEnd), y = yb + lipY(a); tp.push([at(a, -H, y), at(a, H, y)]); un.push([at(a, -H, y - 5), at(a, H, y - 5)]); sd.push([at(a, -H, y - 5), at(a, -H, y)]); }
     const last = e.rEnd, yl = yb + lipY(last); tp.push([at(last, -H, yl), at(last, H, yl)]); un.push([at(last, -H, yl - 5), at(last, H, yl - 5)]); sd.push([at(last, -H, yl - 5), at(last, -H, yl)]);
     const sd2 = sd.map(([a, b]) => [[a[0] + 2 * H * -sa, a[1], a[2] + 2 * H * ca], [b[0] + 2 * H * -sa, b[1], b[2] + 2 * H * ca]]);
-    band(tp, solid(0xc08a3e)); band(un, solid(0x5e4630)); band(sd, solid(0x6f5338)); band(sd2, solid(0x6f5338));
+    band(tp, roadMat); band(un, underMat); band(sd, sideMat, true); band(sd2, sideMat, true);
   }
   // the branch clusters: hollow cones of needles, split into arcs so each exit road has a gap through every cluster it passes
   const greens = [0x2f5d34, 0x3a6f3c, 0x2a5530, 0x366a38, 0x2f5d34];
