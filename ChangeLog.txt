@@ -2,6 +2,18 @@ MOTO HUNTER - CHANGE LOG
 Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
+v4.7.3
+- New bikes: a 250cc and a 450cc four-stroke. They pull hard from low revs, change up early and run at about half the 125's engine note, so a long climb is a low beat instead of a scream. On steep dirt they also bite better: they climb slopes where the 125 runs out of breath.
+- The price is weight. They turn as tightly as the 125, but take longer to get there: about a fifth of a second to answer the stick on the 250, a quarter on the 450. The 450 is quick enough to throw you off the Giant Tree's ramp if you never ease off the gas.
+- Story: after Night Haul, Rosie gives you the 125 and the 250, both for free, before the big climb. She used to charge 220 scrap for the 125. She sells the 450 for 240 scrap after Tree Fort. If you are already past Night Haul, the bikes are in your garage.
+- Pick your bike in the garage with the arrows next to its picture. Your choice is remembered. In Just Ride, all four bikes are in Bike Setup.
+- Your glider turns much harder. Up to about half stick it flies as it always did. With the stick all the way over, a half turn takes 4 seconds instead of 6.6. Pull back in the turn as well (stick back, or S) and it takes 2.5, but that costs speed. On the keyboard the wing banks quicker too.
+- The Giant Tree's air fight can be won now. Two flyers go for you at a time while the others circle wide with their guns quiet, and then they trade places. They fly a little slower and turn a little wider than before.
+- In that fight nobody dodges for ever: after a few seconds of jinking a flyer straightens out for a moment. That is your shot.
+- Flyers in every mission: they no longer circle you endlessly at a distance where nobody can shoot. Far away they come round for a new pass, and close in they break off if neither of you can point at the other.
+- If you end up on the ground while flyers are still up there, Rosie's winch hooks you up and puts you back on the exit road, so you can launch again.
+- Flyers steer round the Giant Tree instead of flying into it.
+
 v4.7.2
 - The Giant Tree has real branches now. Its green used to be five plain cones with one small pattern repeated all over them. Now it is covered in thousands of big fir boughs, painted from photos of real fir twigs, that lie over each other. Each has its own size, tilt and shade, so no pattern repeats, and they are big and simple enough to read at speed.
 - From below you see limbs and hanging needles, boughs hang down the outside of the ramp, and each exit road leaves through a leafy tunnel.

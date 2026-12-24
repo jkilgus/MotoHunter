@@ -1,4 +1,4 @@
-// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.7.2.js | Version 4.7.2 | Built 2026-12-24 10:30 EST (America/New_York) | Author: James Bjarne Kilgus
+// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.7.3.js | Version 4.7.3 | Built 2026-12-24 10:30 EST | Author: James Bjarne Kilgus
 /* ============================================================================
    3D DIRTBIKE HILLS
 
@@ -56,10 +56,13 @@ const GEAR_TOP_MPH = [0, 22, 34, 47, 60, 74, 88];
 const GEAR_TORQUE_MULT = [0, 1.48, 1.24, 1.06, 0.92, 0.82, 0.74];
 const TOP_GEAR = 6;
 
-// The two bikes. Everything that differs between them lives here: power, gearbox, suspension travel, wheel size and engine sound.
+// The bikes. Everything that differs between them lives here: power, gearbox, weight, suspension travel, wheel size and engine sound.
 // (powerScale multiplies the power slider; travelScale scales how far the suspension can compress while keeping the same
 // force at full compression, so it is shorter and stiffer, not just bottoming out; sound.sub = the second, deeper pulse;
-// grunt = extra torque at low and middle revs, gone by the redline: it pulls harder up hills without a higher top speed.)
+// grunt = extra torque at low and middle revs, gone by the redline: it pulls harder up hills without a higher top speed;
+// upshift = the revs at which the automatic gearbox changes up, if not AUTO_UPSHIFT_RPM;
+// bite = how much more a slow, even pull gets out of the tyre on a steep climb before it spins;
+// weight = how heavy it is next to the 125, see bikeHeft: a heavy bike is slower to answer the bars.)
 const BIKES = {
   b125: {
     id: 'b125', name: '125cc 2-Stroke',
@@ -75,8 +78,23 @@ const BIKES = {
     susp: { travel: 0.30, front: { share: 0.46, lr0: 1.0, lr1: 1.0, sag: 0.30, zc: 0.45, zr: 2.2, qc: 0.5, qr: 4 }, rear: { share: 0.54, lr0: 3.0, lr1: 2.5, sag: 0.33, zc: 0.45, zr: 2.2, qc: 0.5, qr: 4 } },   // the limiter is at 7,000           // wheels about 3 inches smaller, half the suspension travel
     sound: { sub: 0, pitch: 1.35, bright: 1.25, lowCut: 140, level: 0.8 }, light: { spot: 0xffd23a, lens: 0xffc82a, beam: [1.0, 0.8, 0.25] },   // a clearly yellow lamp   // a single pulse, higher and thinner
   },
+  // The big four-strokes: they pull from low down and change up early, so a long climb is a low beat instead of a scream. The price is weight.
+  b250: {
+    id: 'b250', name: '250cc 4-Stroke', fourStroke: 1, weight: 1.25, bite: 0.12,
+    powerScale: 0.82, grunt: 0.75, gears: 5, gearMph: [0, 27, 43, 58, 74, 90], upshift: 7000,
+    wheelRadius: 0.55, restLength: 0.65, travelScale: 1, tachMax: 9,
+    susp: { travel: 0.55, front: { share: 0.46, lr0: 1.0, lr1: 1.0, sag: 0.30, zc: 0.45, zr: 2.2, qc: 0.5, qr: 4 }, rear: { share: 0.54, lr0: 3.1, lr1: 2.5, sag: 0.33, zc: 0.45, zr: 2.2, qc: 0.5, qr: 4 } },
+    sound: { sub: 0.35, pitch: 0.55, bright: 0.9, lowCut: 20, level: 1.1 }, light: { spot: 0xfff0d8, lens: 0xfff2cc, beam: [1.0, 0.93, 0.78] },     // fires every second turn, so about half the 125's note
+  },
+  b450: {
+    id: 'b450', name: '450cc 4-Stroke', fourStroke: 2, weight: 1.35, bite: 0.2,
+    powerScale: 0.95, grunt: 0.95, gears: 5, gearMph: [0, 28, 45, 61, 77, 94], upshift: 6600,
+    wheelRadius: 0.55, restLength: 0.65, travelScale: 1, tachMax: 9,
+    susp: { travel: 0.55, front: { share: 0.46, lr0: 1.0, lr1: 1.0, sag: 0.30, zc: 0.45, zr: 2.2, qc: 0.5, qr: 4 }, rear: { share: 0.54, lr0: 3.1, lr1: 2.5, sag: 0.33, zc: 0.45, zr: 2.2, qc: 0.5, qr: 4 } },
+    sound: { sub: 0.45, pitch: 0.45, bright: 0.85, lowCut: 20, level: 1.2 }, light: { spot: 0xfff0d8, lens: 0xfff2cc, beam: [1.0, 0.93, 0.78] },
+  },
 };
-const BIKE_LIST = [BIKES.b125, BIKES.b80];
+const BIKE_LIST = [BIKES.b125, BIKES.b80, BIKES.b250, BIKES.b450];
 const AUTO_UPSHIFT_RPM = 8000;      // just past the power peak (about 7,850 rpm)
 const AUTO_DOWNSHIFT_RPM = 3400;
 const CLUTCH_RPM = 4200;            // flat out from low speed the clutch slips and holds the engine about here, where it pulls hard
@@ -88,7 +106,7 @@ const MANUAL_SHIFT_COOLDOWN = 45;  // physics steps
 const CAMP = { obstacles: [], obsVersion: 0 };
 const BOT = { on: false, controls: null, god: false, auto: null, log: [] };
 function botEvent(type, msg) { if (!BOT.on) return; BOT.log.push({ t: Math.round(simTime * 100) / 100, type, msg }); if (BOT.log.length > 3000) BOT.log.shift(); }   // the bot's event log (does nothing in normal play)   // the test interface, see the BOT INTERFACE section near the end
-const GAME_VERSION = '4.7.2';        // shown on the title screen (see the version rule at the top of this file)
+const GAME_VERSION = '4.7.3';        // shown on the title screen (see the version rule at the top of this file)
 const GRAVITY = 0.34;
 const BIKE_MASS = 2.5;             // heavier = engine/brake/drag forces change speed more slowly (more momentum feel)
 const DRIVE_FORCE = 0.22;          // wheel push per step in top gear at peak torque (shorter gears multiply it)
@@ -2595,6 +2613,16 @@ const GLIDER = {
   // Second stage: hold the jet key and the wing tips fold back into a dart. It flies faster but lifts less and turns wider
   sweepTrim: 0.5, sweepRatio: 7.5, sweepTurn: 0.6, sweepTop: 70,   // extra trim speed (share), glide ratio, turn rate left, extra top speed
 };
+// Your own wing turns harder than theirs. Up to about half stick it flies as it always did; the last part of the stick digs in, and pulling back in a turn
+// (stick back, or S) carves it tight: all that lift goes into the turn instead of the climb, and it costs speed. (The other riders keep the plain wing.)
+const PLAYER_WING = {
+  dig: 0.75,                // extra turn rate at full bank (share); grows with the cube of the bank, so small corrections stay calm
+  carve: 1.15,              // extra turn rate at full bank with the wing pulled all the way back (share)
+  carveClimb: 0.8,          // share of the pull that no longer lifts you while you carve
+  carveDrag: 1.6,           // how much more a full carve drags
+  keyBank: 0.075,           // how quickly the keys bank the wing (per step; it was 0.04, a stick has 0.12)
+  lean: 0.45,               // how much farther the wing leans over in a hard turn, to look at
+};
 // Fuse's jet boosters: a pair of model-plane turbines strapped to the seat rails. They burn hot, so they need to breathe now and then.
 const JET = {
   thrust: 21,               // world units / s^2 along the flight path, both engines lit
@@ -3086,6 +3114,18 @@ function buildBike(palette) {
   addTube(chassis, [0.22, 0.36, -0.22], [0.25, 0.45, -0.45], 0.032, 0.05, matPipe);         // flares into the muffler
   addTube(chassis, [0.25, 0.45, -0.45], [0.265, 0.6, -1.31], 0.052, 0.074, matCan);         // muffler body
   addTube(chassis, [0.265, 0.6, -1.31], [0.267, 0.615, -1.37], 0.06, 0.06, matDark);       // dark outlet cap
+  // The big four-strokes: a tall engine with a finned barrel, a cam cover and radiators; the 450 adds a second silencer (see applyBikeLook)
+  const bigEngine = [new THREE.Group(), new THREE.Group()];
+  bigEngine.forEach(g => { g.visible = false; chassis.add(g); });
+  addPart(bigEngine[0], new THREE.CylinderGeometry(0.2, 0.2, 0.5, 14), matAlu, [0, 0.17, 0.22], { z: Math.PI / 2 }, true);        // crankcase
+  for (let i = 0; i < 4; i++) addPart(bigEngine[0], new THREE.BoxGeometry(0.5, 0.035, 0.36), matAlu, [0, 0.36 + i * 0.065, 0.24 + i * 0.012], { x: 0.18 });   // cooling fins
+  addPart(bigEngine[0], new THREE.BoxGeometry(0.47, 0.1, 0.3), matDark, [0, 0.62, 0.3], { x: 0.18 });                             // cam cover
+  [-1, 1].forEach(s => addPart(bigEngine[0], new THREE.BoxGeometry(0.1, 0.36, 0.2), matAlu, [s * 0.3, 0.55, 0.56], { x: -0.2 }, true));   // radiators
+  [-1, 1].forEach(s => addPart(bigEngine[0], new THREE.BoxGeometry(0.05, 0.34, 0.5), matBody, [s * 0.35, 0.66, 0.42], { x: -0.25, y: s * 0.12 }, true));   // shrouds
+  addTube(bigEngine[0], [0.25, 0.46, -0.5], [0.268, 0.6, -1.33], 0.085, 0.1, matCan);                                             // a fatter silencer
+  addTube(bigEngine[1], [-0.22, 0.36, -0.22], [-0.25, 0.46, -0.5], 0.032, 0.05, matPipe);                                         // and one on the left for the 450
+  addTube(bigEngine[1], [-0.25, 0.46, -0.5], [-0.268, 0.6, -1.33], 0.085, 0.1, matCan);
+  addTube(bigEngine[1], [-0.268, 0.6, -1.33], [-0.27, 0.615, -1.38], 0.07, 0.07, matDark);
   const exhaustTip = new THREE.Object3D(); exhaustTip.position.set(0.267, 0.62, -1.39); chassis.add(exhaustTip);
 
   // Front fork (position/rotation driven by steering + compression)
@@ -3201,7 +3241,7 @@ function buildBike(palette) {
   beam.renderOrder = 5;
   lamp.add(beam);
 
-  return { group, chassis, mudLow: low, setWingSweep, frontWheel, rearWheel, frontFork, handlebar, rider, arms, patch: patchMesh, jerseyMat: matJersey, pantsMat: matPants, helmetMat: matHelmet, visorMat: matVisor, bodyMat: matBody, swingArms, exhaustTip, gunParts, flashes, flashMats, glider,
+  return { group, chassis, bigEngine, mudLow: low, setWingSweep, frontWheel, rearWheel, frontFork, handlebar, rider, arms, patch: patchMesh, jerseyMat: matJersey, pantsMat: matPants, helmetMat: matHelmet, visorMat: matVisor, bodyMat: matBody, swingArms, exhaustTip, gunParts, flashes, flashMats, glider,
            lights: { lamp, lens: lensMat, tail: tailMat, beam: beamMat } };
 }
 
@@ -4111,6 +4151,7 @@ function applyBikeLook(rider) {
   const k = rider.bike.wheelRadius / BIKES.b125.wheelRadius;
   rider.model.frontWheel.hub.scale.setScalar(k);
   rider.model.rearWheel.hub.scale.setScalar(k);
+  rider.model.bigEngine.forEach((g, i) => { g.visible = rider.bike.fourStroke > i; });
   { const c = rider.model.lights.beam.uniforms.uColor.value, b = rider.bike.light.beam; c.r = b[0]; c.g = b[1]; c.b = b[2]; }
   rider.lightsShown = undefined;     // re-colour the lens next time the lights are updated
 }
@@ -4874,7 +4915,7 @@ function renderHelp() {
   const k = id => '<b>' + actionLabel(id) + '</b>';
   helpEl.innerHTML = [
     k('gas') + ': Gas &nbsp;|&nbsp; ' + k('brake') + ': Brake / Reverse',
-    (inputIsPad ? '<b>L-Stick</b>: Steer &amp; lean, as sharply as you move it (under the glider it also tilts the wing: forward dives, back flares)' : k('left') + ' / ' + k('right') + ': Steer &amp; Lean'),
+    (inputIsPad ? '<b>L-Stick</b>: Steer &amp; lean, as sharply as you move it (under the glider it also tilts the wing: forward dives, back flares, back in a turn turns tight)' : k('left') + ' / ' + k('right') + ': Steer &amp; Lean'),
     k('rearBrake') + ': Rear brake (locks the rear wheel: skid)',
     k('wheelie') + ' / ' + k('nose') + ': Wheelie / Air Pitch',
     k('shiftDown') + ' / ' + k('shiftUp') + ': Shift down / up',
@@ -4883,7 +4924,7 @@ function renderHelp() {
     k('gun1') + ' / ' + k('gun2') + ' / ' + k('gun3') + ': Fire only gun 1 / gun 2 / the rear gun',
     k('target') + ': Lock on / next target (hold: aim at the tires)',
     k('gunLink') + ': Link / unlink the guns',
-    k('glider') + ': Hang glider out / in (' + (inputIsPad ? '<b>L-Stick</b> tilts forward / back and banks' : k('gas') + ' / ' + k('brake') + ' tilt forward / back') + ')',
+    k('glider') + ': Hang glider out / in (' + (inputIsPad ? '<b>L-Stick</b> tilts forward / back and banks' : k('gas') + ' / ' + k('brake') + ' tilt forward / back') + '; pull back in a turn to turn tight)',
     k('cruise') + ': Cruise control (hold throttle)',
     k('view') + ': First person view (again: with / without the bike)',
     k('camDist') + ': Chase camera close / medium / far (re-centers a dragged camera; ' + (inputIsPad ? 'move the <b>R-Stick</b> to orbit)' : 'drag with the left mouse button to orbit)'),
@@ -5084,10 +5125,11 @@ for (let gi = 0; gi < 3; gi++) {
   player.gunCal[gi] = CALIBERS[sel.value];
   sel.addEventListener('change', e => { player.gunCal[gi] = CALIBERS[e.target.value]; saveSetting('cal' + gi, e.target.value); if (e.target.value === 'rocket' && !player.gunOn[gi]) { player.gunOn[gi] = true; [gun1Check, gun2Check, gun3Check][gi].checked = true; saveSetting('gun' + (gi + 1), '1'); } e.target.blur(); });
 }
-// Bikes: two checkboxes that behave like a choice (the one you pick is the only one ticked); the bike swap restarts you at the spawn
-const bikeChecks = { b125: document.getElementById('bs-bike-b125'), b80: document.getElementById('bs-bike-b80') };
-// Each bike's own standard final-drive ratio: the 80cc runs 1.00x, the 125 runs 0.71x. Choosing a bike puts the gear slider back to it.
-const BIKE_GEAR_RAW = { b80: 25, b125: 7 };                     // slider positions that give 1.00x (80cc) and 0.71x (125)
+// Bikes: checkboxes that behave like a choice (the one you pick is the only one ticked); the bike swap restarts you at the spawn
+const bikeChecks = {};
+for (const b of BIKE_LIST) bikeChecks[b.id] = document.getElementById('bs-bike-' + b.id);
+// Each bike's own standard final-drive ratio: the 80cc runs 1.00x, the others 0.71x. Choosing a bike puts the gear slider back to it.
+const BIKE_GEAR_RAW = { b80: 25, b125: 7, b250: 7, b450: 7 };   // slider positions that give 1.00x (80cc) and 0.71x (the others)
 function setBikeDefaultGear(id) { gearSlider.value = BIKE_GEAR_RAW[id] || 0; gearSlider.dispatchEvent(new Event('input')); }
 function chooseBike(id, restart) {
   for (const k in bikeChecks) bikeChecks[k].checked = k === id;
@@ -6588,7 +6630,7 @@ function solveWheelPhysics(rider, mountWorld, prevComp, isRear, gas, brake, forw
 
       const pulled = mine ? clamp(state.wheelie / 0.1, 0, 1) : 0;                               // leaning back must not be a way to go faster: with the front up the rear tyre carries the whole bike,
       const driveLoad = pulled > 0 ? Math.min(normalLoad, 1.8 + (0.76 - 1.8) * pulled) : normalLoad;      // but what it can push then is no more than on two wheels
-      const maxDrive = grip.staticMu * driveLoad * 0.72 / BIKE_MASS;
+      const maxDrive = grip.staticMu * driveLoad * 0.72 / BIKE_MASS * (1 + (state.bike.bite || 0) * clamp(state.climb / 0.35, 0, 1));
       if (mine) state.rearPull = engineDrive / Math.max(1e-6, grip.staticMu * 0.82 * 0.72 / BIKE_MASS);
       // Past the tyres' grip the rear wheel spins. Extra power above the 200% default still helps a little
       // (the more power, the more the spinning tyre claws), so cranking the slider keeps paying off.
@@ -6729,7 +6771,20 @@ function updateSlide(state, controls, forwardSpeed, bars) {
 //  2. The bars turn the bike like a real bike: yaw rate = speed x tan(bar angle) / wheelbase.
 //     So a slow bike can turn very tightly and a fast bike turns in wide, smooth arcs.
 //  3. The bike leans so its weight balances the cornering force (more speed or tighter = more lean).
+// A heavy bike (bike.weight above 1) ends up turning just as tightly, but takes longer to get there and to come back: `stick` and `keys` are how
+// quickly the bars follow (per step), `lean` how quickly it tips over, `air` how readily it moves under you in the air. All 1 at the normal weight.
+const HEFT = { lag: 0.3, lean: 0.28, keys: 1.5, air: 1 };      // lag, lean: seconds per unit of extra weight; keys, air: powers of the weight
+const HEFTS = new Map();
+function bikeHeft(bike) {
+  const w = bike.weight || 1;
+  if (!HEFTS.has(w)) {
+    const gain = secs => (secs > 0 ? 1 - Math.exp(-1 / 60 / secs) : 1);
+    HEFTS.set(w, { stick: gain(HEFT.lag * (w - 1)), lean: gain(HEFT.lean * (w - 1)), keys: Math.pow(w, -HEFT.keys), air: Math.pow(w, -HEFT.air) });
+  }
+  return HEFTS.get(w);
+}
 function applySteeringAndLean(state, controls, forwardSpeed) {
+  const heft = bikeHeft(state.bike);
   const cfg = state === player.state ? PLAYER_STEERING : STEERING;
   const s = forwardSpeed * POSITION_STEP * TICK_SCALE;   // world distance per step
   const sAbs = Math.abs(s);
@@ -6738,9 +6793,9 @@ function applySteeringAndLean(state, controls, forwardSpeed) {
   const grip = (cfg.gripBase + cfg.gripGain * smoothstep01(Math.abs(forwardSpeed) / cfg.gripSpeed)) * TICK_SCALE * TICK_SCALE;   // acceleration per step^2
   const tanLimit = sAbs > 1e-4 ? Math.min(Math.tan(cfg.lockAngle), grip * state.wheelBase / (sAbs * sAbs)) : Math.tan(cfg.lockAngle);
   const maxBarAngle = Math.atan(tanLimit * (1 - (1 - LEAN_WHEELIE.turn) * state.frontUp));       // on the back wheel the bike only turns a little
-  const fast = !!controls.analog;                         // stick: the bars follow it at once
+  const fast = !!controls.analog;                         // stick: the bars follow it at once (on a heavy bike, nearly)
   state.fastLean = fast;
-  state.steerAngle += (controls.steer * maxBarAngle - state.steerAngle) * gainPerStep(fast ? 1 : cfg.response);
+  state.steerAngle += (controls.steer * maxBarAngle - state.steerAngle) * gainPerStep(fast ? heft.stick : cfg.response * heft.keys);
 
   // 2. Bars -> turning
   const tanBars = Math.tan(state.steerAngle);
@@ -6752,12 +6807,12 @@ function applySteeringAndLean(state, controls, forwardSpeed) {
   const gravityStep = GRAVITY * POSITION_STEP * TICK_SCALE * TICK_SCALE;
   const leanRaw = Math.atan(s * s * Math.abs(tanBars) / (state.wheelBase * gravityStep));
   const lean = cfg.leanMax * Math.tanh(leanRaw / cfg.leanMax);
-  state.leanTarget += (-Math.sign(state.steerAngle) * lean - state.leanTarget) * gainPerStep(fast ? 0.7 : cfg.leanResponse);
-  state.steerInput += (controls.steer - state.steerInput) * gainPerStep(fast ? 1 : cfg.response);
+  state.leanTarget += (-Math.sign(state.steerAngle) * lean - state.leanTarget) * gainPerStep(fast ? Math.min(0.7, heft.lean) : cfg.leanResponse * heft.keys);
+  state.steerInput += (controls.steer - state.steerInput) * gainPerStep(fast ? heft.stick : cfg.response * heft.keys);
 
   // On the ground the wheels place the lean (see solveWheelPhysics); in the air it leans over on its own
   if (!state.grounded) {
-    state.angVel.z += (state.leanTarget - state.roll) * perStep(cfg.airLeanPull);
+    state.angVel.z += (state.leanTarget - state.roll) * perStep(cfg.airLeanPull * heft.air);
   }
 }
 
@@ -6779,7 +6834,7 @@ function applyPitchControls(state, controls) {
   state.wheelie += (up - state.wheelie) * gainPerStep(LEAN_WHEELIE.response);
   if (controls.pitchUp) state.angVel.x -= perStep(0.0085);
   if (controls.pitchDown) state.angVel.x += perStep(0.0085);
-  if (!state.grounded && controls.bodyLean) state.angVel.x -= perStep(0.00125 * controls.bodyLean);   // left stick in the air: back tilts the nose up, forward tips it down, gently and in proportion to the stick
+  if (!state.grounded && controls.bodyLean) state.angVel.x -= perStep(0.00125 * controls.bodyLean * bikeHeft(state.bike).air);   // left stick in the air: back tilts the nose up, forward tips it down, gently and in proportion to the stick
 }
 
 // Move the bike by its velocity and integrate angular velocity
@@ -6851,15 +6906,15 @@ function updateDrivetrain(rider, controls, forwardSpeed, rearRes, frontRes) {
     // Smart auto-shift (unless the rider just shifted manually)
     if (state.shiftCooldown === 0) {
       // On a climb the gearbox stays in the gear that can hold the hill: no change up into a gear too weak for it, and a change down as soon as this one is
-      const bike = state.bike, setup = rider.setup, hill = GRAVITY * Math.max(0, state.climb || 0) + ROLLING_RESISTANCE / BIKE_MASS;
+      const bike = state.bike, setup = rider.setup, upshift = bike.upshift || AUTO_UPSHIFT_RPM, hill = GRAVITY * Math.max(0, state.climb || 0) + ROLLING_RESISTANCE / BIKE_MASS;
       const holds = gear => getWheelDrive(bike, setup, gear, getGearRpm(bike, setup, gear, currentMph)) > hill * 1.08;
-      if (gas && (sliding ? Math.min(state.rpm, targetRpm) : state.rpm) > AUTO_UPSHIFT_RPM && state.gear < bike.gears) {
+      if (gas && (sliding ? Math.min(state.rpm, targetRpm) : state.rpm) > upshift && state.gear < bike.gears) {
         if (state.climb < 0.06 || holds(state.gear + 1)) {
           state.gear++;
           state.shiftCooldown = stepsFor(AUTO_SHIFT_COOLDOWN);
         }
       } else if (state.gear > 1 && (wheelRpm < AUTO_DOWNSHIFT_RPM ||
-        gas && state.climb > 0.06 && !holds(state.gear) && getGearRpm(bike, setup, state.gear - 1, currentMph) < AUTO_UPSHIFT_RPM - 400)) {
+        gas && state.climb > 0.06 && !holds(state.gear) && getGearRpm(bike, setup, state.gear - 1, currentMph) < upshift - 400)) {
         state.gear--;
         state.shiftCooldown = stepsFor(AUTO_SHIFT_COOLDOWN);
       }
@@ -7068,8 +7123,9 @@ function stepGlide(rider, controls) {
   const sw = g.sweep || 0, push = rider.jet ? rider.jet.fire * JET.thrust * (rider.jet.power || 1) : 0;
   const v = g.speed, vt = GLIDER.trimSpeed * (1 + GLIDER.sweepTrim * sw), ratio = GLIDER.glideRatio + (GLIDER.sweepRatio - GLIDER.glideRatio) * sw;
   const stall = v < 36 ? Math.max(0.2, (v - 20) / 16) : 1;                          // too slow and the wing stops lifting
-  const liftRatio = Math.max(0, (v / vt) * (v / vt) * (1 + GLIDER.alphaLift * g.alpha) * stall);   // 1 = just enough lift to hold the path
-  const drag = GLIDER.gravity / ratio * (v / vt) * (v / vt) * (1 + 3 * g.alpha * g.alpha);
+  const own = rider === player, over = own ? Math.min(1, Math.abs(g.bank) / GLIDER.maxBank) : 0, carve = over * clamp(g.alpha / GLIDER.flareAlpha, 0, 1);      // how far your wing is over, and how hard it is pulled round
+  const liftRatio = Math.max(0, (v / vt) * (v / vt) * (1 + GLIDER.alphaLift * g.alpha * (1 - PLAYER_WING.carveClimb * carve)) * stall);   // 1 = just enough lift to hold the path
+  const drag = GLIDER.gravity / ratio * (v / vt) * (v / vt) * (1 + 3 * g.alpha * g.alpha + PLAYER_WING.carveDrag * carve);
   g.gamma += (GLIDER.gravity * (liftRatio - Math.cos(g.gamma)) / v - GLIDER.pathDamping * (g.gamma + Math.atan(1 / GLIDER.glideRatio))) * dt;
   g.gamma = clamp(g.gamma, -1.05, 0.9);
   g.speed = clamp(v + (push - GLIDER.gravity * Math.sin(g.gamma) - drag) * dt, 15, 160 + GLIDER.sweepTop * sw);
@@ -7087,8 +7143,8 @@ function stepGlide(rider, controls) {
   const hSpeed = g.speed * Math.cos(g.gamma);
   g.vy = g.speed * Math.sin(g.gamma) + lift + g.assist;     // world climb rate: the path plus the rising air
 
-  g.bank += (controls.steer * GLIDER.maxBank - g.bank) * gainPerStep(controls.analog ? 0.12 : 0.04);   // a stick banks the wing quickly
-  s.yaw += g.bank * GLIDER.turnRate * (1 - (1 - GLIDER.sweepTurn) * sw) * (rider.glideTurn || 1) * dt;
+  g.bank += (controls.steer * GLIDER.maxBank - g.bank) * gainPerStep(controls.analog ? 0.12 : own ? PLAYER_WING.keyBank : 0.04);   // a stick banks the wing quickly
+  s.yaw += g.bank * GLIDER.turnRate * (1 + PLAYER_WING.dig * over * over * over + PLAYER_WING.carve * carve) * (1 - (1 - GLIDER.sweepTurn) * sw) * (rider.glideTurn || 1) * dt;
   s.steerAngle *= decayPerStep(0.9);
 
   const sy = Math.sin(s.yaw), cy = Math.cos(s.yaw);
@@ -7099,7 +7155,7 @@ function stepGlide(rider, controls) {
 
   const wantPitch = -(g.gamma + g.alpha) * 0.9;   // the wing (and the bike hanging from it) points where the wing points
   s.pitch += (wantPitch - s.pitch) * gainPerStep(0.08);
-  s.roll += (-g.bank * 0.7 - s.roll) * gainPerStep(0.08);
+  s.roll += (-g.bank * (0.7 + PLAYER_WING.lean * over * over) - s.roll) * gainPerStep(0.08);
   s.grounded = false;
   s.rearComp *= decayPerStep(0.9); s.frontComp *= decayPerStep(0.9);
   s.wheelSpinVel *= decayPerStep(SPIN_COAST); s.wheelSpin += s.wheelSpinVel * TICK_SCALE;
@@ -10044,24 +10100,28 @@ function buildWorkshopRoom(sc) {
   const warm = new THREE.PointLight(0xffc680, 0.4, 30); warm.position.set(0, 8, 2); sc.add(warm);
   const rim = new THREE.PointLight(0x50f0e6, 0.35, 22); rim.position.set(7, 4, 3); sc.add(rim);
 }
+// Put a bike on the stand: its wheels, engine, name and picture
+function setWorkshopBike(bike) {
+  workshop.ride = bike;
+  const fake = { model: workshop.bike, bike, state: createBikeState(0, 0, -Math.PI / 2, bike) };
+  applyBikeLook(fake);
+  fake.state.pos.set(0.4, bike.restLength + 0.56 * bike.wheelRadius / BIKES.b125.wheelRadius, 0.2);
+  syncBikeMeshes(fake, new THREE.Euler(0, fake.state.yaw, 0, 'YXZ'), 0);
+  document.getElementById('ms-bike-name').textContent = bike.name;
+}
 function buildWorkshop() {
   if (workshop.built) return;
   workshop.built = true;
   const sc = workshop.scene;
   sc.background = new THREE.Color(0x1a1d24);
   buildWorkshopRoom(sc);
-  const bike = BIKES.b80;
   const model = buildBike(PLAYER_PALETTE);
-  const fake = { model, bike, state: createBikeState(0, 0, -Math.PI / 2, bike) };
-  applyBikeLook(fake);
-  const k = bike.wheelRadius / BIKES.b125.wheelRadius;
-  fake.state.pos.set(0.4, bike.restLength + 0.56 * k, 0.2);
-  syncBikeMeshes(fake, new THREE.Euler(0, fake.state.yaw, 0, 'YXZ'), 0);
+  workshop.bike = model;
+  setWorkshopBike(BIKES.b80);
   model.rider.visible = false;
   for (const a of model.arms) { a.upper.visible = a.fore.visible = a.elbow.visible = a.glove.visible = false; }
   model.patch && (model.patch.visible = false);
   sc.add(model.group);
-  workshop.bike = model;
   const r = buildStandingRider();
   r.group.position.set(3.2, 0, 0.6);
   sc.add(r.group);
@@ -10091,14 +10151,14 @@ function applyWorkshopLook() {
   saveProfile();
   refreshSetupHeader();
 }
-// The little side-on picture of the 80cc for the bike row
+// The little side-on picture of the bike on the stand, for the bike row
 function drawBikeThumb(bodyHex = 0xff6b35) {
   const body = '#' + bodyHex.toString(16).padStart(6, '0');
   const cv = document.getElementById('ms-thumb'), c = cv.getContext('2d'), W = cv.width, H = cv.height;
   const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#2b1a78'); g.addColorStop(1, '#0f0838'); c.fillStyle = g; c.fillRect(0, 0, W, H);
   c.fillStyle = 'rgba(80,240,230,0.25)'; c.fillRect(0, H * 0.83, W, 3);
   const wheel = (x, y, r) => { c.lineWidth = 12; c.strokeStyle = '#161616'; c.beginPath(); c.arc(x, y, r, 0, 7); c.stroke(); c.lineWidth = 3; c.strokeStyle = '#aaa'; c.beginPath(); c.arc(x, y, r - 12, 0, 7); c.stroke(); c.fillStyle = '#aaa'; c.beginPath(); c.arc(x, y, 5, 0, 7); c.fill(); };
-  const fx = 262, rx = 74, wy = 118, r = 38;
+  const ride = workshop.ride || BIKES.b80, big = ride.fourStroke || 0, r = Math.round(38 * ride.wheelRadius / BIKES.b80.wheelRadius), fx = 262, rx = 74, wy = 156 - r;
   c.lineCap = 'round'; c.lineJoin = 'round';
   c.strokeStyle = '#b9bec7'; c.lineWidth = 7; c.beginPath(); c.moveTo(rx, wy); c.lineTo(132, 106); c.stroke();                 // swingarm
   c.strokeStyle = '#aaa'; c.lineWidth = 8; c.beginPath(); c.moveTo(fx, wy); c.lineTo(232, 60); c.stroke();                      // fork
@@ -10108,7 +10168,8 @@ function drawBikeThumb(bodyHex = 0xff6b35) {
   c.fillStyle = body; c.beginPath(); c.moveTo(132, 76); c.lineTo(200, 66); c.lineTo(214, 84); c.lineTo(140, 92); c.closePath(); c.fill();   // tank
   c.fillStyle = '#222'; c.fillRect(70, 72, 66, 11);                                                                             // seat
   c.fillStyle = body; c.beginPath(); c.moveTo(56, 68); c.lineTo(100, 72); c.lineTo(100, 78); c.lineTo(52, 74); c.closePath(); c.fill();     // rear fender
-  c.strokeStyle = '#c4c7cf'; c.lineWidth = 9; c.beginPath(); c.moveTo(150, 100); c.lineTo(190, 96); c.lineTo(70, 86 ); c.stroke();
+  if (big) { c.fillStyle = '#9aa0a8'; for (let i = 0; i < 4; i++) c.fillRect(150, 84 + i * 7, 46, 4); c.beginPath(); c.arc(172, 118, 15, 0, 7); c.fill(); c.fillStyle = body; c.beginPath(); c.moveTo(186, 70); c.lineTo(222, 66); c.lineTo(214, 104); c.lineTo(196, 96); c.closePath(); c.fill(); }   // finned engine and shroud
+  c.strokeStyle = '#c4c7cf'; c.lineWidth = big ? 13 : 9; c.beginPath(); c.moveTo(150, 100); c.lineTo(190, 96); c.lineTo(70, 86 ); c.stroke();
 }
 (function initWorkshopUi() {
   drawBikeThumb();

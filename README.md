@@ -1,6 +1,6 @@
 # Moto Hunter
 
-A 3D dirt bike game that runs in your web browser. Ride through big open hills on a 125cc or 80cc bike, jump, fly a hang glider, and fight armed AI riders. In **Story**, you ride for a small garage in Saltwell and take the roads back from the Cat Slash clan, over ten missions. **Just Ride** lets you explore freely in one click.
+A 3D dirt bike game that runs in your web browser. Ride through big open hills on one of four bikes, from an 80cc to a 450cc four-stroke, jump, fly a hang glider, and fight armed AI riders. In **Story**, you ride for a small garage in Saltwell and take the roads back from the Cat Slash clan, over ten missions. **Just Ride** lets you explore freely in one click.
 
 ## ▶ Play
 
@@ -66,7 +66,7 @@ These are the default keys. You can change them from **Controls** on the title s
 | **Q** / **E** | Punch left / right |
 | **1** / **2** / **3** | Fire only gun 1 / gun 2 / the rear gun |
 | **K** | Link or unlink the guns |
-| **Space** | Hang glider out / in (**W** / **S** tilt it forward / back) |
+| **Space** | Hang glider out / in (**W** / **S** tilt it forward / back; pull back in a turn to turn tight) |
 | **Shift** | Sweep the glider's wings back to dive, and light the jet boosters once you have found them (hold) |
 | **F** | Lock on / next target. Hold it to aim at the target's tires, and hold it again to aim at the rider |
 | **\\** | Cruise control |
@@ -119,7 +119,7 @@ For scripts: `?benchmark=1` runs the check-up when the page opens (`&rides=wavy,
 ## Files
 
 - `index.html` is the page, with the menus and the on-screen display.
-- `Dirtbike3D_v4.7.2.js` is the game itself: terrain, physics, riders, AI, weapons and the first mission.
+- `Dirtbike3D_v4.7.3.js` is the game itself: terrain, physics, riders, AI, weapons and the first mission.
 - `campaign/` holds the story:
   - `missions.js` is missions 2 to 10, written as short scripts: places, waves, radio lines and cutscenes. Start here to change a mission.
   - `engine.js` runs them: enemy behavior, radar, targeting, radio voices, trucks, jets, checkpoints.

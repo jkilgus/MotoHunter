@@ -51,7 +51,7 @@
   };
 
   // ================================================================ 3. SAVE DATA AND UPGRADES =================================================
-  const fresh = () => ({ scrap: 0, hp: 100, up: { armor: 0, tires: 0, engine: 0, guns: 0, rockets: 0, jet: 0, cool: 0, glass: 0, bike: 0 }, best: {}, done: {} });
+  const fresh = () => ({ scrap: 0, hp: 100, up: { armor: 0, tires: 0, engine: 0, guns: 0, rockets: 0, jet: 0, cool: 0, glass: 0, bike: 0, four: 0 }, best: {}, done: {} });
   const camp = () => profile.camp || (profile.camp = fresh());
   { const o = loadProfile; loadProfile = name => { o(name); let d = null; if (profile.name) try { d = JSON.parse(loadSetting(profileKey(profile.name, 'camp'), 'null')); } catch (e) {} const f = fresh(); profile.camp = d ? Object.assign(f, d, { up: Object.assign(f.up, d.up) }) : f; for (let i = 0; i < Math.min(profile.progress, L.length); i++) if (L[i].gift) L[i].gift(profile.camp.up); }; }
   { const o = saveProfile; saveProfile = () => { o(); if (profile.name) saveSetting(profileKey(profile.name, 'camp'), JSON.stringify(camp())); }; }
@@ -63,7 +63,8 @@
     { k: 'engine', name: 'Engine work', max: 2, cost: [90, 170], what: ['Ported and polished: pulls harder', 'Big-bore kit out of a crop duster'] },
     { k: 'guns', name: '7.62 barrels', max: 1, cost: [150], need: () => profile.mg, lock: 'Needs machine guns', what: ['Bigger slugs, bigger holes'] },
     { k: 'rockets', name: 'Fire and Forget rockets', max: 1, cost: [90], need: () => profile.progress >= 1, lock: 'After the first job', what: ['Bolt them to a hard point in Bike Setup. Three at a time, dead straight'] },
-    { k: 'bike', name: '125cc two-stroke', max: 1, cost: [220], need: () => profile.progress >= 4, lock: 'After Tree Fort', what: ['Rosie has been hiding it under a tarp'] },
+    { k: 'bike', name: '125cc two-stroke', max: 1, cost: [220], need: () => profile.progress >= 3, lock: 'Comes with Night Haul', what: ['Rosie has been hiding it under a tarp'] },
+    { k: 'four', name: '450cc four-stroke', min: 1, max: 2, cost: [0, 240], need: () => profile.progress >= 4, lock: 'After Tree Fort', what: ['', 'Climbs like a tractor falling upward. Heavy as one, too'] },
     { k: 'jet', name: 'Second turbine', min: 1, max: 2, cost: [0, 160], need: () => camp().up.jet >= 1, lock: 'Salvage a turbine first', what: ['', 'Fuse: "Two is safer than one. Probably."'] },
     { k: 'cool', name: 'Turbine cooling', max: 2, cost: [60, 110], need: () => camp().up.jet >= 1, lock: 'Salvage a turbine first', what: ['A radiator and some hope: longer burns', 'Garden-hose injection'] },
   ];
@@ -71,11 +72,28 @@
   CAMP.startHp = () => clamp(Math.round(camp().hp), 40, 100);            // Rosie always patches you to 40 for free
   let dressed = false; const GRIPS = new Map();
   { const o = CAMP.grip; CAMP.grip = (x, z) => { const g = o(x, z), t = CAMP.run ? CAMP.up('tires') : 0; if (!t) return g; const b = g; if (!b) return b; const key = b.staticMu + ':' + t; let q = GRIPS.get(key); if (!q) GRIPS.set(key, q = { staticMu: b.staticMu * (1 + 0.1 * t), kineticMu: b.kineticMu * (1 + 0.12 * t), slick: b.slick }); return q; }; }
+  // The bikes you own, and the one you ride: your pick in the garage, or else the best climber you have
+  const STABLE = [
+    ['b80', () => true, 'Light and slow. It was here when you got here'],
+    ['b125', u => u.bike > 0, 'Quick and light, sharpest in the turns. Screams on a long climb'],
+    ['b250', u => u.four > 0, 'Low, strong pull for long climbs. Heavier, so slower to turn'],
+    ['b450', u => u.four > 1, 'The most pull there is. Heaviest, and slowest to turn'],
+  ];
+  const owned = () => STABLE.filter(b => b[1](camp().up));
+  const ride = () => { const own = owned(), pick = own.find(b => b[0] === camp().ride); return pick || own.find(b => b[0] === 'b250') || own[own.length - 1]; };
+  const mount = id => { for (const k in bikeChecks) bikeChecks[k].checked = k === id; player.bike = BIKES[id]; setBikeDefaultGear(id); };
+  const stand = () => {
+    if (!workshop.bike) return; const own = owned(), b = ride();
+    if (workshop.ride !== BIKES[b[0]]) { setWorkshopBike(BIKES[b[0]]); drawBikeThumb(BIKE_COLORS.find(c => c.id === MISSION_LOADOUT.bikeColor).hex); }
+    $('ms-bike-note').textContent = b[2]; for (const id of ['ms-prev', 'ms-next']) $(id).disabled = own.length < 2;
+  };
+  const pickBike = d => { const own = owned(), i = own.indexOf(ride()); camp().ride = own[(i + d + own.length) % own.length][0]; (S.ratchet || S.clang)(); saveProfile(); stand(); };
+  $('ms-prev').addEventListener('click', e => { pickBike(-1); e.target.blur(); }); $('ms-next').addEventListener('click', e => { pickBike(1); e.target.blur(); });
   CAMP.dressPlayer = ms => {
-    const u = camp().up; dressed = true; document.body.classList.add('c-run'); if (u.guns) player.gunCal = player.gunCal.map((c, i) => (player.gunOn[i] ? CALIBERS.w762 : c)); if (u.bike) { for (const k in bikeChecks) bikeChecks[k].checked = k === 'b125'; player.bike = BIKES.b125; setBikeDefaultGear('b125'); }
+    const u = camp().up; dressed = true; document.body.classList.add('c-run'); if (u.guns) player.gunCal = player.gunCal.map((c, i) => (player.gunOn[i] ? CALIBERS.w762 : c)); mount(ride()[0]);
     player.setup = Object.assign({}, tuning, { power: tuning.power * (1 + 0.16 * u.engine), gearRatio: tuning.gearRatio * (1 - 0.035 * u.engine) }); CAMP.fitJets(player, u.jet); player.jet.cool = u.cool;
   };
-  CAMP.undress = () => { document.body.classList.remove('c-run'); if (!dressed) return; dressed = false; player.setup = tuning; CAMP.fitJets(player, 0); if (camp().up.bike) { for (const k in bikeChecks) bikeChecks[k].checked = k === 'b80'; player.bike = BIKES.b80; setBikeDefaultGear('b80'); } };
+  CAMP.undress = () => { document.body.classList.remove('c-run'); if (!dressed) return; dressed = false; player.setup = tuning; CAMP.fitJets(player, 0); if (player.bike !== BIKES.b80) mount('b80'); };
 
   // ================================================================ 4. MISSION TITLES, RECEIPTS, FAILURE ======================================
   CAMP.showTitle = (title, sub) => { const cv = $('c-title-cv'), c = cv.getContext('2d'); c.clearRect(0, 0, cv.width, cv.height); const w = measure(title, 2.05), u = Math.min(17, (cv.width - 70) / w); letters(c, title, (cv.width - w * u) / 2, 34, u, STRIPES); chip(c, cv.width, cv.height, 1, title.length); $('c-title-sub').textContent = sub || ''; $('c-title').classList.add('on'); };
@@ -156,9 +174,9 @@
   function openGarage() { hideScene(); clearInterval(card.timer); S.lock(); refreshSetupHeader(); shop(); chalk(); }
   function shop() {
     const box = $('c-shop-list'), d = camp(); $('c-can').textContent = d.scrap; box.innerHTML = ''; SHOP.forEach(it => {
-      const have = it.k === 'fix' ? 0 : d.up[it.k] || 0, full = it.k === 'fix' ? d.hp >= 100 : have >= it.max, lock = it.need && !it.need(), cost = it.k === 'fix' ? fixCost() : full ? 0 : it.cost[have], b = el('button', 'part' + (full ? ' full' : '') + (lock ? ' lock' : '')); const what = lock ? it.lock : it.k === 'fix' ? (full ? 'Not a scratch on it' : 'Bike is at ' + Math.round(d.hp) + '%. ' + (d.hp < 40 ? 'Free patch to 40%, or the works' : it.what)) : full ? 'Fitted' : it.what[have]; b.append(el('b', '', it.name), el('span', '', what), el('i', '', full ? (it.k === 'fix' ? 'OK' : 'ON') : lock ? '--' : money(cost))); if (it.max > 1 && it.k !== 'jet') { const p = el('em'); for (let i = 0; i < it.max; i++) p.append(el('u', i < have ? 'on' : '')); b.append(p); } b.disabled = full || lock || cost > d.scrap; if (!full && !lock && cost > d.scrap) b.classList.add('poor');
-      b.addEventListener('click', () => { if (cost > d.scrap) return; d.scrap -= cost; if (it.k === 'fix') d.hp = 100; else d.up[it.k] = have + 1; (S.ratchet || S.clang)(); setTimeout(() => S.drawer && S.drawer(), 260); saveProfile(); applyWorkshopLook(); shop(); chalk(); dressShopBike(); }); box.appendChild(b);
-    }); $('c-shop-job').textContent = L[workshop.mIdx || 0].name; dressShopBike();
+      const have = it.k === 'fix' ? 0 : d.up[it.k] || 0, full = it.k === 'fix' ? d.hp >= 100 : have >= it.max, lock = it.need && !it.need(), cost = it.k === 'fix' ? fixCost() : full ? 0 : it.cost[have], b = el('button', 'part' + (full ? ' full' : '') + (lock ? ' lock' : '')); const what = lock ? it.lock : it.k === 'fix' ? (full ? 'Not a scratch on it' : 'Bike is at ' + Math.round(d.hp) + '%. ' + (d.hp < 40 ? 'Free patch to 40%, or the works' : it.what)) : full ? 'Fitted' : it.what[have]; b.append(el('b', '', it.name), el('span', '', what), el('i', '', full ? (it.k === 'fix' ? 'OK' : 'ON') : lock ? '--' : money(cost))); if (it.max > 1 && !it.min) { const p = el('em'); for (let i = 0; i < it.max; i++) p.append(el('u', i < have ? 'on' : '')); b.append(p); } b.disabled = full || lock || cost > d.scrap; if (!full && !lock && cost > d.scrap) b.classList.add('poor');
+      b.addEventListener('click', () => { if (cost > d.scrap) return; d.scrap -= cost; if (it.k === 'fix') d.hp = 100; else d.up[it.k] = have + 1; if (it.k === 'four') d.ride = 'b450'; (S.ratchet || S.clang)(); setTimeout(() => S.drawer && S.drawer(), 260); saveProfile(); applyWorkshopLook(); shop(); chalk(); dressShopBike(); }); box.appendChild(b);
+    }); $('c-shop-job').textContent = L[workshop.mIdx || 0].name; stand(); dressShopBike();
   }
   let room = null; const chalk = () => { if (!room) return; const d = camp(); room.board.userData.redraw((c, W, H) => { c.fillStyle = '#26332c'; c.fillRect(0, 0, W, H); for (let i = 0; i < 40; i++) { c.fillStyle = 'rgba(230,235,220,0.03)'; c.beginPath(); c.ellipse((i * 137) % W, (i * 71) % H, 60, 16, i, 0, 7); c.fill(); } c.fillStyle = '#e8e6d6'; c.font = '700 ' + H * 0.12 + 'px "Comic Sans MS", "Segoe Print", cursive'; c.textAlign = 'left'; c.fillText('SCRAP', W * 0.08, H * 0.2); c.font = '700 ' + H * 0.34 + 'px "Comic Sans MS", "Segoe Print", cursive'; c.fillStyle = '#f2d27a'; c.fillText(String(d.scrap), W * 0.08, H * 0.55); c.font = '700 ' + H * 0.095 + 'px "Comic Sans MS", "Segoe Print", cursive'; c.fillStyle = '#d8d6c6'; c.fillText('jobs done: ' + Math.min(profile.progress, L.length) + ' / ' + L.length, W * 0.08, H * 0.74); c.fillText('dishes: PIKE', W * 0.08, H * 0.9); c.strokeStyle = '#e8e6d6'; c.lineWidth = 3; c.beginPath(); c.moveTo(W * 0.08, H * 0.25); c.lineTo(W * 0.5, H * 0.24); c.stroke(); }); };
   let shopJets = null, shopRack = null; function dressShopBike() { if (!workshop.bike) return; const n = camp().up.jet || 0; if (!shopJets) { shopJets = [-1, 1].map(s => { const k = new CAMP.Kit(); CAMP.jetPod(k); const m = k.mesh(); m.scale.setScalar(0.72); m.position.set(s * 0.5, 0.78, -0.95); workshop.bike.chassis.add(m); return m; }); } shopJets[0].visible = n > 1; shopJets[1].visible = n > 0; if (CAMP.dressPods) { const u = camp().up.rockets > 0, L = (typeof MISSION_LOADOUT !== "undefined" ? MISSION_LOADOUT : {}), mg = !!profile.mg; CAMP.dressPods(workshop.bike, [u && !!L.rk1, u && mg && !!L.rk2, u && mg && !!L.rk3]); } }
