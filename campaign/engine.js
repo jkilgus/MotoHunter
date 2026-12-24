@@ -1,8 +1,8 @@
 // MOTO HUNTER - story campaign, part 2 of 6: the mission engine (loaded after kit.js)
 /* ============================================================================
    What lives here
-     1. Radio: every spoken line in the whole game goes through CAMP.radio(who, text). To swap the browser's voices for recorded ones,
-        change speakAloud() below and nothing else.
+     1. Radio: every spoken line in the whole game goes through CAMP.radio(who, text). Lines are recorded (sound/voice, made by
+        tools/voice/render.py); one without a recording is read by the browser's own voice instead.
      2. Sounds made for the campaign (squelch, chimes, turbine, truck motors)
      3. Targets that are not riders (tanks, towers, trucks, gun nests), explosions, loot
      4. Riders with a plan: clan squads, wingman Pike, flyers under wings and jets
@@ -39,20 +39,47 @@
     const fem = v => /female|zira|aria|jenny|samantha|hazel|sonia|libby|kate|serena|moira|susan|karen|tessa|victoria|allison|ava|fiona|google us english$/i.test(v.name);
     return (voiceCache[who] = all.find(v => c.want.test(v.name)) || all.find(v => fem(v) === (c.sex === 'f')) || all[0]);
   }
+  // The recording of a line, or null. "Press X to shoot now" is recorded for the standard keys and buttons; for any other key the list has a
+  // general version, "Press * to shoot now", whose recording names the job instead of the key.
+  const VOICE_DIR = 'sound/voice/', VOICE_ANY = Object.keys(window.VOICE_LINES || {}).filter(k => k.includes('*')).map(k => [new RegExp('^' + k.split('*').map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+') + '$'), VOICE_LINES[k]]);
+  const recordingOf = CAMP.recordingOf = (who, text) => {
+    if (!window.VOICE_LINES) return null; const k = who + '|' + text, any = VOICE_LINES[k] ? null : VOICE_ANY.find(a => a[0].test(k)), f = VOICE_LINES[k] || any && any[1];
+    return f ? VOICE_DIR + f + '.mp3' : null;
+  };
+  const tape = { el: null, on: false, held: false };                  // the one <audio> element all recordings play through (iPhones only allow elements unlocked by a tap, so it is kept)
+  const tapeVol = () => audio.muted ? 0 : clamp(volGain(volume.master), 0, 1);
+  function playRecording(src, onEnd, onFail) {
+    let over = false; const once = f => () => { if (!over) { over = true; tape.on = false; f(); } }, fail = once(onFail);
+    if (tape.el) tape.el.src = src; else tape.el = newMediaEl(src);
+    const el = tape.el; tape.on = true; tape.held = false; tape.stop = () => { over = true; }; setMediaVol(el, tapeVol()); el.onended = once(onEnd); el.onerror = fail;
+    const p = el.play(); if (p && p.catch) p.catch(e => { if (!e || e.name !== 'AbortError') fail(); });      // (AbortError: only cut off by the next line, or by a pause)
+  }
   function speakAloud(line, onEnd) {
-    if (!window.speechSynthesis || audio.muted || BOT.on) return false;
+    if (audio.muted || BOT.on) return false; hush();
+    const src = audio.ctx && recordingOf(line.who, line.text); if (!src) return synthesize(line, onEnd);
+    playRecording(src, onEnd, () => { if (radio.cur === line) line.spoke = synthesize(line, onEnd); }); return true;
+  }
+  function synthesize(line, onEnd) {
+    if (!window.speechSynthesis) return false;
     try {
       const u = new SpeechSynthesisUtterance(line.spoken || line.text), c = CAST[line.who];
       u.voice = voiceFor(line.who); u.pitch = c.pitch; u.rate = c.rate; u.volume = clamp(volume.master / 100, 0, 1); u.onend = onEnd; u.onerror = onEnd;
       speechSynthesis.cancel(); speechSynthesis.speak(u); return true;
     } catch (e) { return false; }
   }
-  const hush = () => { try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) {} };
+  function hush() { if (tape.on) { tape.stop(); tape.on = false; tape.el.pause(); } try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) {} }
+  // Every frame: a recording follows the volume and the mute key, and waits while the game is paused
+  function updateTape() {
+    if (!tape.on) return; setMediaVol(tape.el, tapeVol()); const hold = game.paused && !game.workshop && !CAMP.scene;
+    if (hold !== tape.held) { tape.held = hold; if (hold) tape.el.pause(); else { const p = tape.el.play(); if (p && p.catch) p.catch(() => {}); } }
+  }
+  // A line that has to wait its turn is fetched meanwhile, so it starts without a gap
+  const fetchAhead = l => { const src = !audio.muted && !BOT.on && KICK_POSSIBLE && recordingOf(l.who, l.text); if (src) fetch(src).catch(() => {}); };
   const radio = CAMP.R = { q: [], cur: null, gap: 0, lastBark: {} };
   const readTime = t => 1.1 + t.length * 0.052;
   CAMP.radio = (who, text, o = {}) => {                               // o.now (default): cuts in. M.say() queues instead
     const l = { who: CAST[who] ? who : 'rosie', text, spoken: o.spoken, then: o.then, t: 0, dur: readTime(text), ended: false };
-    if (o.queue) { radio.q.push(l); return l; }
+    if (o.queue) { radio.q.push(l); fetchAhead(l); return l; }
     if (radio.cur) finishLine(false); radio.q.length = 0; radio.gap = 0; startLine(l); return l;
   };
   CAMP.bark = (who, text, key = who, cool = 14) => { if (radio.cur || radio.q.length || (radio.lastBark[key] || -99) > simTime - cool) return false; radio.lastBark[key] = simTime; CAMP.radio(who, text, { queue: true }); return true; };
@@ -656,7 +683,7 @@
   }
   CAMP.worlds = () => { const l = []; if (run()) l.push(run().world); if (CAMP.levelWorld) l.push(CAMP.levelWorld); for (const id in CAMP.stands) l.push(CAMP.stands[id]); return l; };
   CAMP.frame = dt => {
-    CAMP.updateKit(); CAMP.syncObstacles(); if (CAMP.cut && !game.paused) runCut(dt); updateHotLights(dt); drawJets(); if (CAMP.drawRockets) CAMP.drawRockets(); updateLoops(); if (game.paused && (game.workshop || CAMP.scene)) CAMP.radioTick(dt);
+    CAMP.updateKit(); CAMP.syncObstacles(); if (CAMP.cut && !game.paused) runCut(dt); updateHotLights(dt); drawJets(); if (CAMP.drawRockets) CAMP.drawRockets(); updateLoops(); updateTape(); if (game.paused && (game.workshop || CAMP.scene)) CAMP.radioTick(dt);
     if (shake.a > 0.003 && !game.paused) { shake.a *= Math.pow(0.02, dt); const k = shake.a * 0.9, t = sky.clock; camera.position.x += Math.sin(t * 61) * k * 0.5; camera.position.y += Math.sin(t * 73 + 1) * k * 0.6; camera.position.z += Math.cos(t * 57) * k * 0.5; }
     drawGlass(dt); const R = run(); if (R) { const c = $('c-clock'); if (R.clock) { const t = Math.max(0, R.clock.t), s = Math.floor(t % 60); c.classList.add('on'); c.classList.toggle('hot', t < 15); c.textContent = (R.clock.label ? R.clock.label + '  ' : '') + Math.floor(t / 60) + ':' + (s < 10 ? '0' : '') + s; } else c.classList.remove('on'); const b = R.bossR; if (b) { const h = b.isThing || b.isTruck ? b.hp / b.max : b.health / b.maxHealth; $('c-boss-fill').style.width = Math.max(0, h * 100) + '%'; if (h <= 0) R.boss(null); } }
     if (CAMP.uiFrame) CAMP.uiFrame(dt);
