@@ -651,7 +651,7 @@
       if (this.over) { this.overT -= DT; if (this.overT <= 0 && this.over === 'win') { this.over = 'won'; missionSuccess(); } else if (this.overT <= 0 && this.over === 'fail') { this.over = 'failed'; crashBanner.style.display = 'none'; game.missionFailed = true; CAMP.showFail && CAMP.showFail(this); setPaused(true); } return; }
       if (this.clock && !CAMP.cut) { const k = this.clock; k.t -= DT; if (k.t <= 0) { this.clock = null; if (k.onEnd) k.onEnd(); } }
       if (this.m.tick) this.m.tick(this);
-      const tow = !this.over && this.m.stages[this.stage] && this.m.stages[this.stage].tow; if (tow) this.winch(tow(this));
+      const tow = !this.over && this.m.stages[this.stage] && this.m.stages[this.stage].tow, road = tow && tow(this); if (road) this.winch(road);
       for (let i = this.bg.length - 1; i >= 0; i--) if (this.pump(this.bg[i])) this.bg.splice(i, 1);
       if (this.over) return; if (this.gen && this.pump(this.gen)) { if (this.over) return; if (this.stage + 1 >= this.m.stages.length) this.win(); else { this.enter(this.stage + 1); if (this.stage > 0 && this.m.stages[this.stage].save !== false) { this.saved = this.stage; this.hp = Math.max(45, player.health); this.scrapAt = this.scrap; this.checkpoint(); } } }
     }

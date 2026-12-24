@@ -7,6 +7,7 @@ v4.6.8
 - The Giant Tree's air fight can be won now. Two flyers go for you at a time while the others circle wide with their guns quiet, and then they trade places. They fly a little slower and turn a little wider than before.
 - In that fight nobody dodges for ever: after a few seconds of jinking a flyer straightens out for a moment. That is your shot.
 - Flyers in every mission: they no longer circle you endlessly at a distance where nobody can shoot. Far away they come round for a new pass, and close in they break off if neither of you can point at the other.
+- If you end up on the ground while flyers are still up there, Rosie's winch hooks you up and puts you back on the exit road, so you can launch again.
 - Flyers steer round the Giant Tree instead of flying into it.
 
 v4.6.4
