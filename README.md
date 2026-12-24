@@ -71,6 +71,7 @@ These are the default keys. You can change them from **Controls** on the title s
 | **\\** | Cruise control |
 | **C** | First-person view |
 | **V** | Camera distance (drag with the left mouse button to orbit) |
+| **N** | Rear-view mirror: full, only the glass, or off. Its crosshair shows where the rear gun points |
 | **Tab** | Look behind (**Enter** fires the rear gun) |
 | **H** | Enemy health bars |
 | **I** | Engine on / off |
@@ -82,7 +83,7 @@ These are the default keys. You can change them from **Controls** on the title s
 
 If one of these keys was already taken by your own key setup, the new action starts out unbound. Set it from **Controls**.
 
-On a controller, the left stick steers, the right stick moves the camera, **Y** changes the camera distance, **B** locks on to a target, D-pad right pulls a wheelie, and Start pauses the game. Xbox and Moga controllers work as they are. If another controller has its buttons mixed up, use **Set up controller** on the Controls page.
+On a controller, the left stick steers, the right stick moves the camera, **Y** changes the camera distance, **B** locks on to a target, D-pad right pulls a wheelie, D-pad down changes the mirror, and Start pauses the game. Xbox and Moga controllers work as they are. If another controller has its buttons mixed up, use **Set up controller** on the Controls page.
 
 ### On a phone
 

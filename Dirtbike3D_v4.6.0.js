@@ -1,4 +1,4 @@
-// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.6.0.js | Version 4.6.0 | Built 2026-12-24 08:23 EST (America/New_York) | Author: James Bjarne Kilgus
+// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.6.0.js | Version 4.6.0 | Built 2026-12-24 08:31 EST (America/New_York) | Author: James Bjarne Kilgus
 /* ============================================================================
    3D DIRTBIKE HILLS
 
@@ -4082,6 +4082,7 @@ const ACTIONS = [
   { id: 'healthbars', label: 'Enemy health bars', def: 'KeyH' },
   { id: 'view', label: 'First person view (switches between the two first person views)', def: 'KeyC' },
   { id: 'camDist', label: 'Chase camera (close / medium / far); re-centers a dragged camera', def: 'KeyV' },
+  { id: 'mirror', label: 'Rear-view mirror (full / glass only / off)', def: 'KeyN' },
   { id: 'behind', label: 'Look behind / fire rear gun', def: 'Tab' },
   { id: 'rings', label: 'Terrain rings (debug)', def: 'KeyG' },
 ];
@@ -4137,7 +4138,7 @@ function assignKey(actionId, code) {
 // the right stick moves the camera. Every button can be rebound in Options > Controls; the sticks and Start are fixed.
 const PAD_NAMES = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'L-Stick', 'R-Stick', 'D-Up', 'D-Down', 'D-Left', 'D-Right', 'Guide'];
 // (Leaning back and forward in the air is on the left stick, so Y and B are free for the camera and the target lock. The hard pull for a wheelie on the ground is D-Right.)
-const PAD_DEFAULT = { rearBrake: 0, target: 1, fire: 2, camDist: 3, meleeL: 4, meleeR: 5, brake: 6, gas: 7, healthbars: 8, glider: 10, behind: 11, lights: 12, engine: 13, view: 14, wheelie: 15 };
+const PAD_DEFAULT = { rearBrake: 0, target: 1, fire: 2, camDist: 3, meleeL: 4, meleeR: 5, brake: 6, gas: 7, healthbars: 8, glider: 10, behind: 11, lights: 12, mirror: 13, view: 14, wheelie: 15 };
 const PAD_STICK_STEER = { left: 'L-Stick ←', right: 'L-Stick →' };     // fixed on the left stick
 const PAD_RESERVED = 9;                                                            // Start always pauses
 const padBindings = {}, padToAction = {};
@@ -4154,6 +4155,11 @@ function loadPadBindings() {
       saveSetting('padBindings', JSON.stringify(saved));
     }
     saveSetting('padBindingsV', '2');
+  }
+  // The mirror took D-pad down from the engine switch, which is easy to press by accident (the engine keeps its key)
+  if (loadSetting('padBindingsV', '1') === '2') {
+    if (saved.engine === 13 && !(saved.mirror >= 0)) { Object.assign(saved, { engine: -1, mirror: 13 }); saveSetting('padBindings', JSON.stringify(saved)); }
+    saveSetting('padBindingsV', '3');
   }
   const taken = new Set();
   for (const a of ACTIONS) {
@@ -4549,6 +4555,7 @@ function renderHelp() {
     k('cruise') + ': Cruise control (hold throttle)',
     k('view') + ': First person view (again: with / without the bike)',
     k('camDist') + ': Chase camera close / medium / far (re-centers a dragged camera; ' + (inputIsPad ? 'move the <b>R-Stick</b> to orbit)' : 'drag with the left mouse button to orbit)'),
+    k('mirror') + ': Rear-view mirror: full / glass only / off (its crosshair is the rear gun)',
     k('behind') + ': ' + (lookToggleMode ? 'Press to look behind, press again to look forward' : 'Hold to look behind') + ' (' + k('fire') + ' fires the rear gun)',
     k('healthbars') + ': Enemy health bars',
     k('engine') + ': Engine on / off',
@@ -5843,6 +5850,7 @@ function doAction(action) {
   else if (action === 'cruise') player.cruise = !player.cruise;
   else if (action === 'view') setViewMode(viewMode === 1 ? 2 : 1);   // chase -> first person, then between the two first person views
   else if (action === 'camDist') cycleCamDist();
+  else if (action === 'mirror') cycleMirror();
   else if (action === 'behind' && lookToggleMode) lookToggled = !lookToggled;
 
   // Manual shifting; auto-shift still runs too
@@ -7145,6 +7153,106 @@ function showCamNote(text) {
   camNoteEl.textContent = text; camNoteEl.style.opacity = 1;
   clearTimeout(camNoteT); camNoteT = setTimeout(() => { camNoteEl.style.opacity = 0; }, 1200);
 }
+/* ----------------------------------------------------------------------------
+   12b. REAR-VIEW MIRROR (key N, or D-pad down)
+   One button goes round: the whole mirror, only its glass, no mirror. The world behind the bike is drawn a second time into a small picture (with the shadows
+   that are already there), and the glass shows it the wrong way round, as a mirror does. The crosshair in the glass is where the rear gun points; it turns red
+   when the aim assist has somebody. While you look behind there is no mirror.
+   -------------------------------------------------------------------------- */
+const MIRROR_MODES = ['Off', 'Glass only', 'Full'];
+const MIRROR = { aspect: 3.5, fov: 17, down: 0.02 };        // the glass (width / height), the height of its view in degrees, and how far it looks down (radians)
+const mirror = { mode: clamp(parseInt(loadSetting('mirror', GFX_PHONE ? '0' : '2'), 10) || 0, 0, 2), shown: false, room: 0, wide: 0, scene: null, cam: null, view: null, body: null, glass: null, rt: null, ready: false, last: 0 };
+function setMirrorMode(mode) {
+  mirror.mode = mode; saveSetting('mirror', String(mode));
+  const el = document.getElementById('mirror-mode'); if (el) el.value = String(mode);
+}
+{ const el = document.getElementById('mirror-mode'); if (el) { el.value = String(mirror.mode); el.addEventListener('change', () => { setMirrorMode(+el.value); el.blur(); }); } }
+function cycleMirror() { setMirrorMode((mirror.mode + 2) % 3); showCamNote('Mirror: ' + MIRROR_MODES[mirror.mode]); }
+
+// The outline of the glass and its housing: a wide rounded shape, a little narrower at the bottom
+function mirrorShape(w, h, r, S = THREE.Shape) {
+  const s = new S(), X = w / 2, Y = h / 2, k = 0.955, x1 = X * k;       // k: how much narrower the bottom is
+  s.moveTo(-X + r, Y); s.quadraticCurveTo(0, Y * 1.05, X - r, Y); s.quadraticCurveTo(X, Y, X - 0.002, Y - r); s.lineTo(x1 + 0.004, -Y + r);
+  s.quadraticCurveTo(x1, -Y, x1 - r, -Y); s.quadraticCurveTo(0, -Y * 1.05, -x1 + r, -Y); s.quadraticCurveTo(-x1, -Y, -x1 - 0.004, -Y + r); s.lineTo(-X + 0.002, Y - r); s.quadraticCurveTo(-X, Y, -X + r, Y);
+  return s;
+}
+function buildMirror() {
+  const W = 1, H = 1 / MIRROR.aspect, sc = mirror.scene = new THREE.Scene(), body = mirror.body = new THREE.Group();
+  mirror.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 20); mirror.cam.position.z = 10;
+  mirror.view = new THREE.PerspectiveCamera(MIRROR.fov, MIRROR.aspect, 0.5, camera.far);
+  mirror.sky = new THREE.HemisphereLight(0xffffff, 0x4a4036, 0.8); mirror.sun = new THREE.DirectionalLight(0xffffff, 0.8); mirror.sun.position.set(-3, 6, 7); sc.add(mirror.sky, mirror.sun);
+  const plastic = new THREE.MeshStandardMaterial({ color: 0x25262a, roughness: 0.6 }), metal = new THREE.MeshStandardMaterial({ color: 0x3a3c41, roughness: 0.45, metalness: 0.3 });
+  const add = (geo, mat, x, y, z, rx = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.x = rx; body.add(m); return m; };
+  const rim = mirrorShape(W + 0.05, H + 0.05, 0.085); rim.holes.push(mirrorShape(W - 0.004, H - 0.004, 0.06, THREE.Path));
+  add(new THREE.ExtrudeGeometry(rim, { depth: 0.03, bevelEnabled: true, bevelThickness: 0.014, bevelSize: 0.012, bevelSegments: 5, curveSegments: 14 }), plastic, 0, 0, 0);
+  add(new THREE.ExtrudeGeometry(mirrorShape(W + 0.02, H + 0.02, 0.085), { depth: 0.09, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.03, bevelSegments: 6, curveSegments: 14 }), plastic, 0, 0.012, -0.16);
+  add(new THREE.CylinderGeometry(0.024, 0.034, 0.3, 16), metal, 0, H / 2 + 0.17, -0.13, 0.25);                        // the stem to the roof, its ball joint, and the night-time tab underneath
+  add(new THREE.SphereGeometry(0.046, 18, 12), metal, 0, H / 2 + 0.055, -0.1);
+  add(new THREE.ExtrudeGeometry(mirrorShape(0.1, 0.05, 0.02), { depth: 0.02, bevelEnabled: true, bevelThickness: 0.007, bevelSize: 0.007, bevelSegments: 3 }), metal, 0, -H / 2 - 0.052, 0.0);
+  sc.add(body);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, toneMapped: false,
+    uniforms: { tView: { value: null }, uH: { value: H }, uPx: { value: 400 }, uAim: { value: new THREE.Vector2(9, 9) }, uHot: { value: 0 }, uBare: { value: 0 } },
+    vertexShader: 'varying vec2 vP; void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      varying vec2 vP; uniform sampler2D tView; uniform float uH, uPx, uHot, uBare; uniform vec2 uAim;      // vP: the place on the glass, 1 = its width; uPx: how many pixels wide it is
+      float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
+      float line(float d, float w) { return 1.0 - smoothstep(w - 0.5, w + 0.5, abs(d)); }                    // d and w in pixels
+      void main() {
+        vec3 c = texture2D(tView, vec2(0.5 - vP.x, 0.5 + vP.y / uH)).rgb * vec3(0.93, 0.955, 0.95);
+        vec2 e = vec2(0.5 - 0.022 * (0.5 - vP.y / uH), uH * 0.51) - abs(vP); float edge = min(e.x, e.y);
+        float dust = smoothstep(0.5, 0.95, n2(vP * vec2(9.0, 14.0)) * 0.6 + n2(vP * 41.0) * 0.4) + 0.5 * smoothstep(0.06, 0.0, edge) * n2(vP * 23.0);      // road dust, thickest along the rim
+        c = mix(c, vec3(dot(c, vec3(0.333))) * vec3(1.0, 0.93, 0.8) + 0.07, 0.3 * dust);
+        float bevel = 1.0 - smoothstep(0.0, 0.011, edge); c = mix(c, c * 0.55 + mix(0.08, 0.32, smoothstep(-0.12, 0.13, vP.y)), bevel * (0.35 + 0.45 * uBare));                 // the ground edge of the glass
+        vec2 d = (vP - uAim) * uPx; float k = clamp(uPx / 400.0, 0.75, 2.2), r = length(d), R = 13.0 * k;
+        float ring = line(r - R, 0.8 * k), cross = max(line(d.x, 0.5 * k) * step(abs(d.y), R + 5.0 * k) * step(3.0 * k, abs(d.y)), line(d.y, 0.5 * k) * step(abs(d.x), R + 5.0 * k) * step(3.0 * k, abs(d.x)));
+        float halo = max(line(r - R, 2.0 * k), max(line(d.x, 1.6 * k) * step(abs(d.y), R + 6.0 * k), line(d.y, 1.6 * k) * step(abs(d.x), R + 6.0 * k)) * step(2.0 * k, r));
+        c = mix(c, vec3(0.05), 0.45 * halo); c = mix(c, mix(vec3(1.0, 0.9, 0.62), vec3(1.0, 0.27, 0.13), uHot), max(ring, cross));
+        gl_FragColor = vec4(c, 1.0);
+      }` });
+  const glass = mirror.glass = new THREE.Mesh(new THREE.ShapeGeometry(mirrorShape(W, H, 0.06), 14), mat); glass.position.z = 0.02; sc.add(glass);
+}
+const _mirE = new THREE.Euler(), _mirQ = new THREE.Quaternion(), _mirT = new THREE.Quaternion(), _mirV = new THREE.Vector3(), _mirSize = new THREE.Vector2();
+// Called once a frame, after the main picture
+function drawMirror(now) {
+  const show = mirror.mode > 0 && !game.quit && !game.workshop && !look.held && look.amt < 0.02 && !CAMP.cut && !player.bail && !player.dead && !document.body.classList.contains('ui-hidden');
+  renderer.getSize(_mirSize); const vw = _mirSize.x, vh = _mirSize.y, w = Math.min(vw * 0.31, vh * 0.72, 520), h = w / MIRROR.aspect, full = mirror.mode === 2, top = full ? h * 0.36 : 12;
+  if (show !== mirror.shown || show && Math.round(top + h) !== mirror.room) {                    // the mission clock, the boss's health bar and the markers move down to make room
+    mirror.shown = show; mirror.room = Math.round(top + h); mirror.wide = w; mirror.ready = false; document.documentElement.style.setProperty('--mirror', show ? Math.round(mirror.room + (full ? h * 0.24 : 0)) + 'px' : '0px');
+  }
+  if (!show) return;
+  if (!mirror.scene) buildMirror();
+  const dpr = renderer.getPixelRatio(), pw = Math.min(1024, Math.round(w * dpr)), ph = Math.round(pw / MIRROR.aspect);
+  if (!mirror.rt || mirror.rt.width !== pw) {
+    if (mirror.rt) mirror.rt.dispose();
+    const opt = { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false };
+    mirror.rt = renderer.capabilities.isWebGL2 && !GFX_PHONE ? new THREE.WebGLMultisampleRenderTarget(pw, ph, opt) : new THREE.WebGLRenderTarget(pw, ph, opt);
+    mirror.glass.material.uniforms.tView.value = mirror.rt.texture;
+  }
+  // Where it looks from: the rider's eyes, straight back. It is steadier than the bike, and in the chase view it only leans a little with it
+  const s = player.state, V = mirror.view, u = mirror.glass.material.uniforms, dt = Math.min(0.1, Math.max(0, now - mirror.last) / 1000); mirror.last = now;
+  _mirQ.setFromEuler(_mirE.set(s.pitch, s.yaw, s.roll * (viewMode ? 1 : 0.35), 'YXZ'));
+  if (!mirror.ready) { _mirT.copy(_mirQ); mirror.ready = true; } else _mirT.slerp(_mirQ, 1 - Math.exp(-28 * dt));
+  _mirE.set(s.pitch, s.yaw, s.roll, 'YXZ'); V.position.copy(FP_EYE).applyEuler(_mirE).add(s.pos);
+  V.quaternion.copy(_mirT).multiply(_mirQ.setFromAxisAngle(_fpAxisX, -MIRROR.down));
+  V.updateMatrixWorld();
+  _mirV.set(0, 0, -20000).applyEuler(_mirE).add(V.position).project(V);
+  const gun = player.gunOn[2] && !s.crashed; u.uAim.value.set(gun ? -_mirV.x / 2 : 9, _mirV.y / 2 / MIRROR.aspect); u.uHot.value = player.rearLock ? 1 : 0; u.uPx.value = pw; u.uBare.value = full ? 0 : 1;
+
+  const mine = player.model.group, seen = mine.visible, auto = renderer.shadowMap.autoUpdate, clear = renderer.autoClear;
+  mine.visible = false; renderer.shadowMap.autoUpdate = false;                                  // your own bike is not in the way, and the shadows of the main picture are used again
+  renderer.setRenderTarget(mirror.rt); renderer.render(scene, V); renderer.setRenderTarget(null);
+  mine.visible = seen; renderer.shadowMap.autoUpdate = auto;
+
+  const C = mirror.cam; C.left = -vw / 2; C.right = vw / 2; C.top = vh / 2; C.bottom = -vh / 2; C.updateProjectionMatrix();
+  for (const o of [mirror.glass, mirror.body]) { o.scale.setScalar(w); o.position.y = vh / 2 - top - h / 2; }
+  C.far = 10 + w; C.updateProjectionMatrix(); C.position.z = 5 + w * 0.2; mirror.glass.position.z = w * 0.02;
+  mirror.body.visible = full; mirror.body.rotation.x = 0.1;
+  mirror.sky.intensity = 0.25 + hemiLight.intensity * 0.75; mirror.sun.intensity = dirLight.intensity * 0.8; mirror.sun.color.copy(dirLight.color);
+  renderer.autoClear = false; renderer.clearDepth(); renderer.render(mirror.scene, C); renderer.autoClear = clear;
+}
+
 let camDrag = null;
 renderer.domElement.addEventListener('pointerdown', e => {
   if (e.button !== 0 || game.paused || game.quit || viewMode) return;
@@ -9822,7 +9930,7 @@ function frameBody(frameTime, realSeconds, now, draw) {
   if (clockEl.textContent !== clockStr) { clockEl.textContent = clockStr; if (game.page === 'settings') syncTimeControls(); }
   updateCrosshair();
   updateTouchControls();
-  if (draw) { if (game.workshop) renderWorkshop(now); else renderMainScene(); }
+  if (draw) { if (game.workshop) renderWorkshop(now); else { renderMainScene(); drawMirror(now); } }
 }
 
 
