@@ -17,6 +17,7 @@ v4.6.3
 - Bikes and riders are dirty: caked tires, chipped tanks and helmets, rusty pipes, and mud that gets thicker toward the ground. No two riders are dirty in the same places.
 - The ground is real grass, stony dirt, rock and snow, with dry and trampled patches. The bumps no longer stop in rings a little way from the bike.
 - The road's square asphalt patches are gone.
+- The Giant Tree's ramp has boards three times bigger, and its trunk bark three times bigger, so neither turns to clutter at speed.
 - New on the Graphics page: "Photo textures" turns all of it off for a slower computer. With the Phone preset it starts switched off. Opened straight from disk, without a web server, the game keeps its old plain surfaces, because browsers block the pictures there.
 - All 18 photos are free to use (CC0, from Poly Haven) and listed in CREDITS.md.
 - The rear gun has aim assist now, just like the front gun: with an enemy near its sights behind you, the shots lead them and converge on them. It works while you look behind, when you fire it blind with its own key, and for a pistol fired back over the shoulder. In a mission it finds whoever is chasing you by itself, even while your lock is on somebody in front.

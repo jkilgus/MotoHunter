@@ -5099,7 +5099,7 @@ function makeBarkMaterial(finer = 1) {
       diffuseColor.rgb *= mix(1.0, ${finer > 1 ? '0.25 + 1.5 * bH' : '0.55 + 0.9 * bH'}, bFade);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       if (bFade > 0.0) {
-        float gh = bH * ${finer > 1 ? '2.4 * smoothstep(0.06, 0.35, abs(dot(normal, normalize(vViewPosition))))' : '0.8'} * bFade;      // (flatter toward the trunk's outline, where bumps would only sparkle)
+        float gh = bH * ${finer > 1 ? (57.6 / finer).toFixed(1) + ' * smoothstep(0.06, 0.35, abs(dot(normal, normalize(vViewPosition))))' : '0.8'} * bFade;      // (flatter toward the trunk's outline, where bumps would only sparkle)
         vec3 sp = -vViewPosition;
         vec3 sx = dFdx(sp), sy = dFdy(sp);
         vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
@@ -8346,7 +8346,7 @@ function stepBossGlide(rider) {
 // its own shade, so the deck never visibly repeats, and on a deck (width > 0, in world units) the riding line is worn pale, dirt collects in
 // patches and moss creeps in from the edges. The geometry's uv is in world units / PLANK_TILE: u along the boards, v across them.
 // Until the photos have loaded (or if the game was opened straight from disk, where browsers refuse them) it is the plain color it always was.
-const PLANK_TILE = 7;
+const PLANK_TILE = 21;                                    // boards about 1.6 wide: any finer and they turn to clutter at speed
 const plankTex = { on: { value: 0 }, map: null, normal: null };
 function makePlankMaterial(color, width = 0, moss = 0) {
   if (!plankTex.map) {
@@ -8433,7 +8433,7 @@ function makePlankMaterial(color, width = 0, moss = 0) {
   const beamMat = makePlankMaterial(0x7d5f40), underMat = makePlankMaterial(0x5e4630), sideMat = makePlankMaterial(0x6f5338);
   const P = (rho, phi, y) => [GT.cx + Math.cos(phi) * rho, y, GT.cz + Math.sin(phi) * rho];
   // trunk: the bark shader, one instance, stands to the foot of the crowns; above that a plain core carries the ramp up through the needles
-  const trunkG = new THREE.CylinderGeometry(0.65 * 0.97, 0.65, 4, 48, 8), bark = makeBarkMaterial(24);
+  const trunkG = new THREE.CylinderGeometry(0.65 * 0.97, 0.65, 4, 48, 8), bark = makeBarkMaterial(8);
   const trunk = new THREE.InstancedMesh(trunkG, bark, 1);
   trunk.setMatrixAt(0, new THREE.Matrix4().compose(new THREE.Vector3(GT.cx, y0 + 2 * (R / 0.65), GT.cz), new THREE.Quaternion(), new THREE.Vector3(R / 0.65, R / 0.65, R / 0.65)));
   add(trunk, false);
@@ -8450,7 +8450,7 @@ function makePlankMaterial(color, width = 0, moss = 0) {
     under.push([P(R, phi, yi - 5), P(out, phi, yo - 5)]); underIn.push([P(R - 55, phi, yi - 5), P(R, phi, yi - 5)]);
     face.push([P(out, phi, yo - 5), P(out, phi, yo)]);
   }
-  band(top, makePlankMaterial(0x9b7a52, GT.Wr, 0.9)); band(topIn, gritty(solid(0x6a543a), { photo: SURF.plank, size: 9, bump: 1.4, mud: 0.4, world: true })); band(under, underMat); band(underIn, underMat); band(face, sideMat, true);
+  band(top, makePlankMaterial(0x9b7a52, GT.Wr, 0.9)); band(topIn, gritty(solid(0x6a543a), { photo: SURF.plank, size: 27, bump: 1.4, mud: 0.4, world: true })); band(under, underMat); band(underIn, underMat); band(face, sideMat, true);
   // A timber along the open edge, a hand high (it is only for the eye: you ride off over it as before), with a gap where an exit road leaves
   const atExit = th => GT.exits.some(e => th >= e.th0 && th <= e.th1 && Math.abs((e.th0 + e.th1) / 2 - th) * out < GT.stripHalf + 2);
   const KERB = 0.28, KW = 1.1;
