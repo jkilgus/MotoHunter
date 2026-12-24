@@ -2,6 +2,10 @@ MOTO HUNTER - CHANGE LOG
 Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
+v4.6.6
+- The voices take their time now. There is a real pause after every sentence and exclamation, a longer one where a line trails off, and a short breath at commas. The Lynx and Sable take longer ones; Fuse and the clan hurry.
+- Everybody on the radio talks more like the outskirts: "They've got Pike! Stay on 'em!" instead of "They have Pike! Stay on them!". The captions say the same words.
+
 v4.6.4
 - Fixed from the pictures James took on his own graphics card:
 - Explosions have no hard edges any more. The see-through dome is a soft glow, the shockwave is a soft ring, and the fire can be seen: it starts yellow, cools to red and leaves a loose cloud of smoke. Before, black smoke hid the flames.
