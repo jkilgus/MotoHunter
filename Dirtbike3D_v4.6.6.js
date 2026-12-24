@@ -1,4 +1,4 @@
-// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.6.5.js | Version 4.6.5 | Built 2026-12-24 09:12 EST (America/New_York) | Author: James Bjarne Kilgus
+// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.6.6.js | Version 4.6.6 | Built 2026-12-24 09:23 EST (America/New_York) | Author: James Bjarne Kilgus
 /* ============================================================================
    3D DIRTBIKE HILLS
 
@@ -88,7 +88,7 @@ const MANUAL_SHIFT_COOLDOWN = 45;  // physics steps
 const CAMP = { obstacles: [], obsVersion: 0 };
 const BOT = { on: false, controls: null, god: false, auto: null, log: [] };
 function botEvent(type, msg) { if (!BOT.on) return; BOT.log.push({ t: Math.round(simTime * 100) / 100, type, msg }); if (BOT.log.length > 3000) BOT.log.shift(); }   // the bot's event log (does nothing in normal play)   // the test interface, see the BOT INTERFACE section near the end
-const GAME_VERSION = '4.6.5';        // shown on the title screen (see the version rule at the top of this file)
+const GAME_VERSION = '4.6.6';        // shown on the title screen (see the version rule at the top of this file)
 const GRAVITY = 0.34;
 const BIKE_MASS = 2.5;             // heavier = engine/brake/drag forces change speed more slowly (more momentum feel)
 const DRIVE_FORCE = 0.22;          // wheel push per step in top gear at peak torque (shorter gears multiply it)
@@ -189,7 +189,8 @@ const TERRAIN_LOD = {
   levels: 9,          // each level doubles the cell size: 4, 8, 16 ... 1024 -> reaches +-65,536 units
   morphBand: 0.3,     // outer 30% of each grid glides into the next coarser grid
   hiddenDrop: 2500,   // coarse grids sink this far under finer ones (must beat the biggest height gap)
-  trailFadeCell: 10,  // dirt-trail color fades once cells are wider than the ~10 unit trail
+  trailFadeCell: 10,  // a map's thin painted markings fade once cells are wider than this
+  dirtFadeCell: 40,   // the dirt trails (~10 units wide, drawn per pixel) fade once cells are wider than this
 };
 
 // --- Phones and tablets
@@ -1517,11 +1518,13 @@ function shadeSnow(x, z) {
 }
 
 // Returns a shared temp color for the given world position and terrain height.
-// trailScale (0..1) fades the dirt trail on coarse grids, where the trail is narrower than a cell.
-function getTerrainColor(height, x, z, trailScale = 1, palette = currentLevel.palette) {
+// trailScale (0..1) fades a map's own thin markings on coarse grids, where they are narrower than a cell.
+// dirt (0..1) mixes in the colour of the dirt trail. Whether a spot IS on the trail is decided per pixel by the ground
+// shader (see applyGroundDetail): decided per vertex, a trail on a hillside had zigzag edges as wide as a grid cell.
+function getTerrainColor(height, x, z, trailScale = 1, palette = currentLevel.palette, dirt = 0) {
   const c = TERRAIN_COLORS, p = palette;
   tempColor.copy(c.grassLow).lerp(c.grassHigh, Math.min(1, Math.max(0, (height - p.grassFrom) / p.grassRange)));
-  if (getTrailValue(x, z) < TRAIL_THRESHOLD && height < p.trailMaxH) tempColor.lerp(c.dirt, 0.75 * trailScale);
+  if (dirt > 0 && height < p.trailMaxH) tempColor.lerp(c.dirt, 0.75 * dirt);
   if (trailScale > 0.5) {                                   // bad ground: dry dirt, blotchy (not on the far, coarse grids)
     const bad = badGround(x, z);
     if (bad > 0) { tempColor.lerp(BAD_GROUND.color, 0.9 * bad); tempColor.lerp(BAD_GROUND.dark, 0.8 * bad * smoothNoise(x * 0.21 + 7, z * 0.21 - 3)); }
@@ -1573,7 +1576,8 @@ function createTerrainLevel(index, cell) {
   const half = N / 2;
   const count = V * V;
   const hasCoarser = index < cfg.levels - 1;
-  const trailScale = Math.min(1, cfg.trailFadeCell / cell);
+  const trailScale = Math.min(1, cfg.trailFadeCell / cell), dirtScale = Math.min(1, cfg.dirtFadeCell / cell);
+  const dirtNear = TRAIL_THRESHOLD + 0.05 * cell;   // a vertex with a trail value above this has no trail in any triangle it touches
   const halfSize = half * cell;                 // world half-width of this grid
   const bandSize = halfSize * cfg.morphBand;    // width of the morph band / hidden-drop band
 
@@ -1581,6 +1585,7 @@ function createTerrainLevel(index, cell) {
   const positions = new Float32Array(count * 3);
   const normals = new Float32Array(count * 3);
   const colors = new Float32Array(count * 3);
+  const dirts = new Float32Array(count * 3);       // what the dirt trail adds to the color here (the shader adds it on the trail only)
   for (let iz = 0; iz < V; iz++) {
     for (let ix = 0; ix < V; ix++) {
       const i = (iz * V + ix) * 3;
@@ -1612,9 +1617,12 @@ function createTerrainLevel(index, cell) {
   positionAttr.setUsage(THREE.DynamicDrawUsage);
   normalAttr.setUsage(THREE.DynamicDrawUsage);
   colorAttr.setUsage(THREE.DynamicDrawUsage);
+  const dirtAttr = new THREE.BufferAttribute(dirts, 3);
+  dirtAttr.setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute('position', positionAttr);
   geo.setAttribute('normal', normalAttr);
   geo.setAttribute('color', colorAttr);
+  geo.setAttribute('dirt', dirtAttr);
   geo.setIndex(new THREE.BufferAttribute(indices, 1));
 
   // One material per level so the debug view (L key) can tint each ring
@@ -1655,6 +1663,7 @@ function createTerrainLevel(index, cell) {
   const raw = new Float32Array(count);
   const tmpRaw = new Float32Array(count);
   const tmpColor = new Float32Array(count * 3);
+  const tmpDirt = new Float32Array(count * 3);
   let initialized = false;
   let baseIx = 0;   // world cell index of vertex (0, 0)
   let baseIz = 0;
@@ -1706,6 +1715,9 @@ function createTerrainLevel(index, cell) {
             tmpColor[dst * 3] = colors[src * 3];
             tmpColor[dst * 3 + 1] = colors[src * 3 + 1];
             tmpColor[dst * 3 + 2] = colors[src * 3 + 2];
+            tmpDirt[dst * 3] = dirts[src * 3];
+            tmpDirt[dst * 3 + 1] = dirts[src * 3 + 1];
+            tmpDirt[dst * 3 + 2] = dirts[src * 3 + 2];
           } else {
             // Newly exposed edge: sample the real terrain
             const wx = (newBaseIx + ix) * cell;
@@ -1716,11 +1728,17 @@ function createTerrainLevel(index, cell) {
             tmpColor[dst * 3] = col.r;
             tmpColor[dst * 3 + 1] = col.g;
             tmpColor[dst * 3 + 2] = col.b;
+            const near = getTrailValue(wx, wz) < dirtNear;
+            if (near) getTerrainColor(h, wx, wz, trailScale, undefined, dirtScale);   // again with dirt (col is the same scratch color)
+            tmpDirt[dst * 3] = near ? col.r - tmpColor[dst * 3] : 0;
+            tmpDirt[dst * 3 + 1] = near ? col.g - tmpColor[dst * 3 + 1] : 0;
+            tmpDirt[dst * 3 + 2] = near ? col.b - tmpColor[dst * 3 + 2] : 0;
           }
         }
       }
       raw.set(tmpRaw);
       colors.set(tmpColor);
+      dirts.set(tmpDirt);
 
       baseIx = newBaseIx;
       baseIz = newBaseIz;
@@ -1747,6 +1765,7 @@ function createTerrainLevel(index, cell) {
       }
       normalAttr.needsUpdate = true;
       colorAttr.needsUpdate = true;
+      dirtAttr.needsUpdate = true;
       return true;
     },
 
@@ -1906,6 +1925,83 @@ function getHayPatch(x, z) {
   return smoothstep01((n - 0.57) / 0.15);
 }
 
+/* ----------------------------------------------------------------------------
+   5f. SURFACE PHOTOS (planks, tin, rust, chipped paint, concrete, stone, bark, mud ...)
+   textures/surfaces.jpg holds 18 photos, 4 across, 512 pixels each. textures/surfaces_normal.jpg holds their bumps in grey: the slope to the right in the
+   left half, the slope up in the right half. Both become texture arrays, so one material can wear any of them, and a whole town is still one shader.
+   The photos only bring the wear: they are divided by their average color (SURF_MEAN), so everything keeps the color it is given.
+   Until they have loaded, or where they can't be (opened straight from disk, WebGL 1), uSurfOn is 0 and every surface looks the way it was drawn before.
+   -------------------------------------------------------------------------- */
+const SURF = { plank: 0, tin: 1, rust: 2, paint: 3, concrete: 4, stone: 5, rock: 6, bark: 7, brick: 8, shingle: 9, asphalt: 10, denim: 11, mud: 12, grass: 13, gravel: 14, leaves: 15, canvas: 16, snow: 17 };
+const SURF_MEAN = [[0.349, 0.274, 0.208], [0.433, 0.427, 0.419], [0.368, 0.213, 0.117], [0.569, 0.475, 0.295], [0.457, 0.437, 0.399], [0.43, 0.37, 0.276], [0.484, 0.388, 0.297], [0.364, 0.294, 0.227], [0.458, 0.263, 0.158],
+  [0.318, 0.313, 0.3], [0.289, 0.287, 0.27], [0.383, 0.377, 0.375], [0.26, 0.23, 0.185], [0.378, 0.351, 0.245], [0.281, 0.261, 0.236], [0.223, 0.175, 0.103], [0.515, 0.441, 0.327], [0.456, 0.456, 0.462]];
+const SURF_OK = renderer.capabilities.isWebGL2;
+const surfWant = { on: loadSetting('photos', GFX_PHONE ? '0' : '1') === '1', load: null, ready: false };         // the "Photo textures" checkbox (off by default with the Phone preset)
+const surf = { uSurfOn: { value: 0 }, uSurfC: { value: null }, uSurfN: { value: null } };
+if (SURF_OK) {
+  const N = 512, COUNT = SURF_MEAN.length, ACROSS = 4;
+  const array = (data, size, rg) => {
+    const t = new THREE.DataTexture2DArray(data, size, size, COUNT); t.format = rg ? THREE.RGFormat : THREE.RGBAFormat; if (rg) t.internalFormat = 'RG8'; t.type = THREE.UnsignedByteType; t.unpackAlignment = 1;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+    t.anisotropy = Math.min(GFX_PHONE ? 2 : 4, renderer.capabilities.getMaxAnisotropy()); t.needsUpdate = true; return t;
+  };
+  surf.uSurfC.value = array(new Uint8Array(4 * COUNT).fill(128), 1, false); surf.uSurfN.value = array(new Uint8Array(2 * COUNT).fill(128), 1, true);
+  const picture = file => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = 'textures/' + file + '?v=' + GAME_VERSION; });
+  const cut = (g, img, x, y) => { g.drawImage(img, x, y, N, N, 0, 0, N, N); return g.getImageData(0, 0, N, N).data; };
+  surfWant.load = () => { surfWant.load = null; Promise.all([picture('surfaces.jpg'), picture('surfaces_normal.jpg')]).then(async ([col, nor]) => {
+    const cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d'), C = new Uint8Array(N * N * 4 * COUNT), B = new Uint8Array(N * N * 2 * COUNT);
+    for (let i = 0; i < COUNT; i++) {
+      const x = (i % ACROSS) * N, y = Math.floor(i / ACROSS) * N, at = i * N * N; C.set(cut(g, col, x, y), at * 4);
+      for (let k = 0; k < 2; k++) { const d = cut(g, nor, x + k * ACROSS * N, y); for (let j = 0, o = at * 2 + k; j < N * N; j++, o += 2) B[o] = d[j * 4]; }
+      await new Promise(r => setTimeout(r, 0));                                     // one photo at a time, so the title screen keeps moving
+    }
+    surf.uSurfC.value.dispose(); surf.uSurfN.value.dispose(); surf.uSurfC.value = array(C, N, false); surf.uSurfN.value = array(B, N, true); surfWant.ready = true; surf.uSurfOn.value = surfWant.on ? 1 : 0;
+  }).catch(() => {}); };
+}
+function setPhotoTextures(on) { surfWant.on = on; if (on && surfWant.load) surfWant.load(); surf.uSurfOn.value = on && surfWant.ready ? 1 : 0; }
+setPhotoTextures(surfWant.on);
+// `d*` are the changes of uv over one pixel, taken before any jump in it (another board, another side of a box), so no seams show
+const SURF_GLSL = `
+precision highp sampler2DArray;
+uniform sampler2DArray uSurfC; uniform sampler2DArray uSurfN; uniform float uSurfOn;
+const vec3 SURF_MEAN[${SURF_MEAN.length}] = vec3[${SURF_MEAN.length}](${SURF_MEAN.map(m => 'vec3(' + m.map(v => v.toFixed(3)).join(', ') + ')').join(', ')});
+vec3 surfPhoto(int L, vec2 uv, vec2 dx, vec2 dy) { return textureGrad(uSurfC, vec3(uv, float(L)), dx, dy).rgb; }
+vec3 surfWear(int L, vec2 uv, vec2 dx, vec2 dy) { return min(surfPhoto(L, uv, dx, dy) / SURF_MEAN[L], vec3(2.0)); }             // 1 = the plain color
+vec2 surfSlope(int L, vec2 uv, vec2 dx, vec2 dy) { return textureGrad(uSurfN, vec3(uv, float(L)), dx, dy).rg * 2.0 - 1.0; }
+// Tilts the normal by the slopes of a bump map. e: the place seen from the camera
+vec3 surfTilt(vec3 e, vec3 n, vec2 slope, vec2 dx, vec2 dy, float face) {
+  vec3 q0 = dFdx(e), q1 = dFdy(e), a = cross(q1, n), b = cross(n, q0), T = a * dx.x + b * dy.x, B = a * dx.y + b * dy.y; float d = max(dot(T, T), dot(B, B));
+  if (d < 1e-20) return n;
+  float graze = smoothstep(0.03, 0.3, abs(dot(n, normalize(e))));                     // seen almost edge on, bumps would only sparkle
+  vec3 r = (T * slope.x + B * slope.y) * (face * inversesqrt(d) * graze) + n; return normalize(r);
+}`;
+
+// Real ground close to you: grass, stony dirt, bare rock on the steep parts, or snow, by the color of the ground. Each photo is laid down twice, small and (turned) large,
+// so its pattern doesn't show from the saddle, and it fades out before it would shimmer.
+const GROUND_PHOTO = `
+        float photoNear = 1.0 - smoothstep(260.0, 900.0, dCam);
+        vec3 gn = normalize(cross(dFdx(vDetailPos), dFdy(vDetailPos))); float steep = 1.0 - abs(gn.y), snowy = max(1.0 - notSnow, smoothstep(-0.015, 0.02, base.b - base.r) * smoothstep(0.46, 0.60, lum) * (1.0 - grassy)); float G = grassy * (1.0 - 0.75 * max(bare, 0.4 * hay)) * (1.0 - snowy);
+        float R = smoothstep(0.16, 0.34, steep) * (1.0 - G) * (1.0 - snowy) * (1.0 - smoothstep(1500.0, 3200.0, dCam));
+        if (uSurfOn > 0.5 && G > 0.02) {                                                     // dry, trampled and darker patches in the grass, also far away
+          vec2 wm = mat2(0.80, 0.60, -0.60, 0.80) * wp; float m1 = texture2D(uDetailTex, wm / 330.0).a * 0.6 + texture2D(uDetailTex, wp / 97.0).r * 0.4, m2 = texture2D(uDetailTex, wm / 1270.0 + 0.37).r;
+          float dry = smoothstep(0.42, 0.66, m1 * 0.6 + m2 * 0.4), dark = 1.0 - smoothstep(0.32, 0.50, m1);
+          diffuseColor.rgb *= mix(vec3(1.0), mix(mix(vec3(0.90, 0.86, 0.80), vec3(1.22, 0.98, 0.74), dry), vec3(0.72, 0.78, 0.74), dark * 0.7), G);
+        }
+        if (uSurfOn > 0.5 && (photoNear > 0.0 || R > 0.0)) {
+          vec2 X = dFdx(wp), Y = dFdy(wp); const mat2 turn = mat2(0.80, 0.60, -0.60, 0.80); vec2 wq = turn * wp, XQ = turn * X, YQ = turn * Y;
+          float D = max(0.0, 1.0 - G - R - snowy); vec3 T = vec3(0.0); vec2 b = vec2(0.0);                       // how much of the ground is grass, rock, dirt and snow
+          // (each photo is only looked up while its detail is still bigger than a pixel)
+          #define GROUND_LAY(L, W, S, K) if (W > 0.02) { vec3 far = surfWear(L, wq / (S * 5.7), XQ / (S * 5.7), YQ / (S * 5.7)); if (fwp < 0.25 * S) far = mix(vec3(1.0), far, 0.6) * mix(surfWear(L, wp / S, X / S, Y / S), vec3(1.0), smoothstep(0.12, 0.25, fwp / S)); else far = mix(vec3(1.0), far, 0.6); T += W * mix(vec3(1.0), far, K); if (fwp < 0.5) b += W * surfSlope(L, wp / S, X / S, Y / S); } else T += vec3(W);
+          GROUND_LAY(13, G, 5.5, 0.8) GROUND_LAY(14, D, 6.5, 0.72) GROUND_LAY(17, snowy, 7.0, 0.4)
+          if (G > 0.02) diffuseColor.rgb = mix(diffuseColor.rgb, surfPhoto(13, wq / 21.0, XQ / 21.0, YQ / 21.0) * vec3(1.68, 1.80, 1.25) * (0.35 + lum), 0.46 * G * photoNear);           // (some of the photo's own straw and earth between the green)
+          T = mix(vec3(1.0 - R), T, photoNear);
+          if (R > 0.02) {                                                                  // cliffs: laid on from the side, so the rock isn't stretched down the wall
+            vec3 P = vDetailPos, PX = dFdx(P), PY = dFdy(P); bool side = steep > 0.35, alongZ = abs(gn.x) > abs(gn.z); vec2 r = !side ? P.xz : alongZ ? P.zy : P.xy, rx = !side ? PX.xz : alongZ ? PX.zy : PX.xy, ry = !side ? PY.xz : alongZ ? PY.zy : PY.xy;
+            T += R * surfWear(6, r / 11.0, rx / 11.0, ry / 11.0) * mix(vec3(1.0), surfWear(6, r.yx / 67.0, rx.yx / 67.0, ry.yx / 67.0), 0.75); if (fwp < 0.5) b += R * surfSlope(6, r / 11.0, rx / 11.0, ry / 11.0); if (R > 0.5) { X = rx; Y = ry; }
+          }
+          diffuseColor.rgb *= T;
+          gPhoto = photoNear; gSlope = b * mix(1.9, 1.2, G) * (1.0 - smoothstep(0.12, 0.5, fwp)); gDx = X; gDy = Y;
+        }`;
 // Adds the detail to a terrain material's shader (same code for every ring, so one shader program)
 // Little height field for the ground grit: pebbles, clods and grass-tuft bumps from the existing noise texture
 const GRIT_GLSL = `
@@ -1936,6 +2032,7 @@ float htAt(vec2 wp) {
 }
 float hillShadow(vec3 p) {
   if (uHillAmt < 0.001) return 1.0;
+  p.y = max(p.y, htAt(p.xz));       // where two detail rings meet, a sliver of the coarse one dips under the ground: shade it like the surface, or it shows as a dark line across the land
   float res = 1.0, t = 10.0, hw = uHt.w * uHt.z * 0.5;
   vec2 mid = uHt.xy + hw;
   for (int k = 0; k < 24; k++) {
@@ -1958,21 +2055,29 @@ function applyGroundDetail(material) {
     shader.uniforms.uGrit = groundDetail.grit;
     for (const name of ['uTime', 'uCover', 'uSoftness', 'uCloudScale', 'uWind', 'uCloudH', 'uShadowDir', 'uShadowAmt']) shader.uniforms[name] = skyUniforms[name];
     for (const name in hillUniforms) shader.uniforms[name] = hillUniforms[name];
+    if (SURF_OK) Object.assign(shader.uniforms, surf);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vDetailPos;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDetailPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <common>', '#include <common>\nattribute vec3 dirt;\nvarying vec3 vDirt;\nvarying vec3 vDetailPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDirt = dirt;\nvDetailPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vDetailPos;\nuniform sampler2D uDetailTex;\nuniform float uDetailStrength;\nuniform float uGrit;\nuniform vec2 uShadowDir;\nuniform float uShadowAmt;\n' + HILL_GLSL + GRIT_GLSL + CLOUD_GLSL)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vDirt;\nvarying vec3 vDetailPos;\nuniform sampler2D uDetailTex;\nuniform float uDetailStrength;\nuniform float uGrit;\nuniform vec2 uShadowDir;\nuniform float uShadowAmt;\nvec3 gSmoothN;\n' + (SURF_OK ? SURF_GLSL + 'vec2 gSlope = vec2(0.0), gDx = vec2(0.0), gDy = vec2(0.0);' : '') + HILL_GLSL + GRIT_GLSL + CLOUD_GLSL)
       .replace('#include <color_fragment>', `#include <color_fragment>
-      float fwp = length(fwidth(vDetailPos.xz));
+      float fwp = length(fwidth(vDetailPos.xz)); float gPhoto = 0.0;
       gHillShade = hillShadow(vDetailPos);
+      {
+        // The winding dirt trail: the same curve as getTrailValue(), so the paint is where the grip is. The noise roughens its edge.
+        vec2 tp = vDetailPos.xz;
+        float tv = abs(sin(tp.x * 0.015 + cos(tp.y * 0.015) * 2.0)), tw = max(0.022, fwidth(tv));
+        float rough = (texture2D(uDetailTex, tp / 26.0).g - 0.5) * 0.045;
+        diffuseColor.rgb += vDirt * (1.0 - smoothstep(-tw, tw, tv - ${TRAIL_THRESHOLD.toFixed(3)} + rough)) * min(1.0, 2.0 * ${TRAIL_THRESHOLD.toFixed(3)} / tw);
+      }
       {
         vec2 wp = vDetailPos.xz;
         float dCam = distance(wp, cameraPosition.xz);
         vec3 base = diffuseColor.rgb;
         float lum = dot(base, vec3(0.299, 0.587, 0.114));
         float grassy = smoothstep(0.015, 0.10, base.g - max(base.r, base.b));     // only green ground gets grass-type detail
-        float notSnow = 1.0 - smoothstep(0.62, 0.85, lum);
+        float notSnow = 1.0 - smoothstep(0.62, 0.85, lum) * (1.0 - grassy);          // (sunny green grass is as bright as snow, but it isn't snow)
         float farFade = 1.0 - smoothstep(600.0, 3000.0, dCam);
 
         // Big patches (hundreds of units across)
@@ -2002,8 +2107,9 @@ function applyGroundDetail(material) {
         col = mix(col, hayCol, fleck * (0.10 + 0.20 * grassy));
 
         diffuseColor.rgb = mix(base, col, uDetailStrength * farFade * notSnow);
+        ${SURF_OK ? GROUND_PHOTO : ''}
       }
-      if (uGrit > 0.5) diffuseColor.rgb *= 1.0 + (gritHeight(vDetailPos.xz, fwp) - 0.5) * 0.3 * (1.0 - smoothstep(60.0, 260.0, distance(vDetailPos.xz, cameraPosition.xz)));   // darker in the pits
+      if (uGrit > 0.5 && gPhoto < 1.0) diffuseColor.rgb *= 1.0 + (1.0 - gPhoto) * (gritHeight(vDetailPos.xz, fwp) - 0.5) * 0.3 * (1.0 - smoothstep(60.0, 260.0, distance(vDetailPos.xz, cameraPosition.xz)));   // darker in the pits
       // Cloud shadows: follow the ray from this spot toward the sun up to the cloud layer and see if a cloud is there
       if (uShadowAmt > 0.001 && vDetailPos.y < uCloudH - 5.0) {
         float shadowFade = 1.0 - smoothstep(1200.0, 4500.0, distance(vDetailPos.xz, cameraPosition.xz));
@@ -2014,12 +2120,14 @@ function applyGroundDetail(material) {
         }
       }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-      if (uGrit > 0.5) {
+      gSmoothN = normal;
+      ${SURF_OK ? 'if (uGrit > 0.5 && gPhoto > 0.0) normal = surfTilt(-vViewPosition, normal, gSlope, gDx, gDy, 1.0);' : ''}
+      if (uGrit > 0.5 && gPhoto < 1.0) {
         float gFwp = length(fwidth(vDetailPos.xz));
         float gFade = 1.0 - smoothstep(60.0, 260.0, distance(vDetailPos.xz, cameraPosition.xz));
         if (gFade > 0.0) {
           // bump mapping from screen-space slopes of a little height field (small stones, clods, grass tufts)
-          float gh = gritHeight(vDetailPos.xz, gFwp) * 0.4 * gFade;
+          float gh = gritHeight(vDetailPos.xz, gFwp) * 0.4 * gFade * (1.0 - gPhoto);
           vec3 sp = -vViewPosition;
           vec3 sx = dFdx(sp), sy = dFdy(sp);
           vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
@@ -2028,8 +2136,68 @@ function applyGroundDetail(material) {
           vec3 gn = abs(det) * normal - grad;
           if (dot(gn, gn) > 1e-14 && dot(gn, normal) > 0.0) normal = normalize(gn);   // never let a degenerate edge pixel turn black
         }
-      }`);
+      }
+      gSmoothN = normalize(mix(gSmoothN, normal, 0.3));`)
+      // A headlight skims the ground: at that angle full bumps are either pure white or pure black. It sees them at a third of their depth.
+      .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin
+        .replace('#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )', 'geometry.normal = gSmoothN;\n#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )')
+        .replace('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )', 'geometry.normal = normal;\n#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )'));
   };
+}
+
+// Puts a photo, its bumps, rust and mud on an ordinary material. The photo is laid on from the side each face looks to, in world units, so no mesh needs a layout of its own.
+//   photo, size       one of SURF, and how many units it covers       wear    how much of its light and dark comes through (0..1)
+//   bump              how deep its bumps are                          bare    how much of the photo's own color replaces the material's (0..1)
+//   rust, mud, flake  how much rust and dried mud sits on it, and how much the material's color has flaked off to bare metal or wood (0..1)
+//   faces             true for shapes with smoothed corners: the side comes from the flat face itself
+//   world             true for things that never move: neighbours then don't show the same piece of the photo. Without it the photo rides along with the part
+//   seed              a number: two riders with different ones are not dirty in the same spots
+//   low               { value }: a height in the world; below it, mud gets thicker (the bottom of a bike)
+function gritty(mat, o) {
+  if (!SURF_OK) return mat;
+  const before = mat.onBeforeCompile, beforeKey = mat.customProgramCacheKey ? mat.customProgramCacheKey() : '';
+  const uA = { value: new THREE.Vector4(o.photo, o.size || 3, o.wear === undefined ? 0.9 : o.wear, o.bump === undefined ? 1 : o.bump) }, uB = { value: new THREE.Vector4(o.rust || 0, o.mud || 0, o.flake || 0, o.bare || 0) };
+  mat.onBeforeCompile = (sh, r) => {
+    if (before) before.call(mat, sh, r);
+    Object.assign(sh.uniforms, surf, { uGritA: uA, uGritB: uB, uGritLow: o.low || { value: -1e6 }, uGritSeed: { value: o.seed || 0 } });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGritP; varying vec3 vGritN; varying float vGritY; uniform float uGritSeed;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec4 gritP = vec4(position, 1.0); vec3 gritN = normal;
+        #ifdef USE_INSTANCING
+          gritP = instanceMatrix * gritP; gritN = mat3(instanceMatrix) * gritN;
+        #endif
+        vGritY = (modelMatrix * gritP).y;
+        ${o.world ? 'vGritP = (modelMatrix * gritP).xyz; vGritN = mat3(modelMatrix) * gritN;' : 'vec3 gritS = vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz)); vGritP = gritP.xyz * gritS + uGritSeed; vGritN = gritN;'}`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec3 vGritP; varying vec3 vGritN; varying float vGritY; uniform vec4 uGritA; uniform vec4 uGritB; uniform float uGritLow;
+        ${SURF_GLSL}
+        float gh(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+        float gn(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); vec2 e = vec2(0.0, 1.0); return mix(mix(mix(gh(i), gh(i + e.yxx), f.x), mix(gh(i + e.xyx), gh(i + e.yyx), f.x), f.y), mix(mix(gh(i + e.xxy), gh(i + e.yxy), f.x), mix(gh(i + e.xyy), gh(i + e.yyy), f.x), f.y), f.z); }
+        vec2 gSlope = vec2(0.0), gDx = vec2(0.0), gDy = vec2(0.0); float gWorn = 0.0;`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        if (uSurfOn > 0.5) {
+          vec3 P = vGritP, X = dFdx(P), Y = dFdy(P), A = abs(${mat.flatShading || o.faces ? 'cross(X, Y)' : 'vGritN'}); int L = int(uGritA.x + 0.5); float S = uGritA.y;
+          vec2 q, dx, dy; if (A.y > A.x && A.y > A.z) { q = P.xz; dx = X.xz; dy = Y.xz; } else if (A.x > A.z) { q = P.zy; dx = X.zy; dy = Y.zy; } else { q = P.xy; dx = X.xy; dy = Y.xy; }
+          ${o.turn ? 'q = q.yx; dx = dx.yx; dy = dy.yx;' : ''}
+          float px = max(length(X), length(Y)), n1 = gn(P * ${o.world ? '0.7' : '2.3'}) * 0.65 + gn(P * ${o.world ? '2.1' : '7.0'} + 9.0) * 0.35;
+          vec3 T = surfWear(L, q / S, dx / S, dy / S), c = diffuseColor.rgb; float lum = dot(T, vec3(0.333));
+          c = mix(c * mix(vec3(1.0), T, uGritA.z), SURF_MEAN[L] * T * (0.75 + 0.5 * dot(c, vec3(0.333))), uGritB.w);
+          c *= mix(1.0, 0.5 + 0.8 * n1, min(1.0, uGritB.y * 1.4));                        // grubby all over, more here than there
+          float M = ${o.world ? '3.0' : '1.1'};
+          float fl = uGritB.z * smoothstep(0.52, 0.60, n1 * 0.8 + (1.0 - min(lum, 1.5)) * 0.4); c = mix(c, vec3(0.30, 0.29, 0.28) * (0.6 + 0.5 * lum), fl);                       // color gone, primer and steel showing
+          float ru = smoothstep(0.80 - 0.42 * uGritB.x, 0.94 - 0.36 * uGritB.x, n1 + (1.0 - min(lum, 1.5)) * 0.25) * step(0.001, uGritB.x); if (ru > 0.0) c = mix(c, surfPhoto(2, q / M + 0.6, dx / M, dy / M) * vec3(1.2, 1.05, 1.0), ru * 0.9);
+          float low = 1.0 - smoothstep(uGritLow, uGritLow + 1.3, vGritY), n3 = gn(P * ${o.world ? '1.1' : '4.5'} + 31.0) * 0.6 + gn(P * ${o.world ? '6.0' : '19.0'}) * 0.4;
+          float mu = smoothstep(0.63, 0.82, n3 * 0.72 + uGritB.y * (0.38 + 0.45 * low)) * step(0.001, uGritB.y); if (mu > 0.0) c = mix(c, surfPhoto(12, q.yx / M + 0.3, dx.yx / M, dy.yx / M) * vec3(1.4, 1.2, 0.95), mu * 0.88);
+          diffuseColor.rgb = c; gWorn = max(max(ru, mu), 0.35 * uGritB.y);
+          float nearK = 1.0 - smoothstep(0.03 * S, 0.09 * S, px); if (nearK > 0.0) { gSlope = surfSlope(L, q / S, dx / S, dy / S) * uGritA.w * nearK * (1.0 - 0.6 * mu); gDx = dx / S; gDy = dy / S; }
+        }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.95, gWorn);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - gWorn;')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (gDx != vec2(0.0) || gDy != vec2(0.0)) normal = surfTilt(-vViewPosition, normal, gSlope, gDx, gDy, faceDirection);');
+  };
+  const key = beforeKey + '|gritty' + [!!o.world, !!o.turn, !!(mat.flatShading || o.faces)];
+  mat.customProgramCacheKey = () => key;
+  return mat;
 }
 
 // ---- Debris: grass tufts and rocks, recycled around the player
@@ -2110,7 +2278,7 @@ function createDebrisLayer(cfg) {
   const tuftMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
   const rockMat = new THREE.MeshStandardMaterial({ roughness: 0.97, flatShading: true });
   addDebrisFade(tuftMat, fade);
-  addDebrisFade(rockMat, fade);
+  addDebrisFade(rockMat, fade); gritty(rockMat, { photo: SURF.rock, size: 2.6, bump: 1.3, world: true });
   const tufts = new THREE.InstancedMesh(getTuftGeometry(), tuftMat, count);
   const rocks = new THREE.InstancedMesh(getRockGeometry(), rockMat, count);
   [tufts, rocks].forEach(m => {
@@ -2742,14 +2910,16 @@ function buildBike(palette) {
   const chassis = new THREE.Group();   // frame, rider, fork
   group.add(chassis);
 
-  const matBody = new THREE.MeshStandardMaterial({ color: palette.bike, roughness: 0.35 });
-  const matDark = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.6 });
-  const matMetal = new THREE.MeshStandardMaterial({ color: 0xaaaaaa, metalness: 0.7, roughness: 0.3, envMap: envRT.texture, envMapIntensity: 0.9 });
-  const matKnob = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.95 });
-  const matJersey = new THREE.MeshStandardMaterial({ color: palette.jersey, roughness: 0.7 });
-  const matPants = new THREE.MeshStandardMaterial({ color: palette.pants, roughness: 0.8 });
-  const matHelmet = new THREE.MeshStandardMaterial({ color: palette.helmet, roughness: 0.25 });
-  const matVisor = new THREE.MeshStandardMaterial({ color: 0x4ecdc4 });
+  // Nobody washes these: mud from the wheels up, chipped paint, dull metal, stained cloth
+  const low = { value: 0 }, seed = Math.random() * 60, dirty = (photo, size, o) => Object.assign({ photo: SURF[photo], size, low, seed }, o);
+  const matBody = gritty(new THREE.MeshStandardMaterial({ color: palette.bike, roughness: 0.35 }), dirty('paint', 0.9, { wear: 0.3, bump: 0.35, flake: 0.5, rust: 0.25, mud: 0.58 }));
+  const matDark = gritty(new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.6 }), dirty('denim', 0.35, { wear: 0.5, bump: 0.4, mud: 0.66 }));
+  const matMetal = gritty(new THREE.MeshStandardMaterial({ color: 0x9a9ca0, metalness: 0.75, roughness: 0.42, envMap: envRT.texture, envMapIntensity: 0.6 }), dirty('paint', 0.8, { wear: 0.35, bump: 0.3, rust: 0.45, mud: 0.36 }));
+  const matKnob = gritty(new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.95 }), dirty('gravel', 0.6, { wear: 0.6, bump: 0.6, mud: 0.62 }));
+  const matJersey = gritty(new THREE.MeshStandardMaterial({ color: palette.jersey, roughness: 0.7 }), dirty('denim', 0.42, { wear: 0.9, bump: 1.2, mud: 0.62 }));
+  const matPants = gritty(new THREE.MeshStandardMaterial({ color: palette.pants, roughness: 0.8 }), dirty('denim', 0.36, { wear: 0.9, bump: 1.2, mud: 0.72 }));
+  const matHelmet = gritty(new THREE.MeshStandardMaterial({ color: palette.helmet, roughness: 0.25 }), dirty('paint', 0.7, { wear: 0.25, bump: 0.25, flake: 0.45, mud: 0.5 }));
+  const matVisor = gritty(new THREE.MeshStandardMaterial({ color: 0x4ecdc4 }), dirty('paint', 0.6, { wear: 0.15, bump: 0, mud: 0.55 }));
 
   // --- Frame, tank, seat, fenders, handlebars
   addPart(chassis, new THREE.BoxGeometry(0.45, 0.55, 1.12), matDark, [0, 0.35, 0.06], {}, true);                       // frame
@@ -2787,7 +2957,7 @@ function buildBike(palette) {
   });
 
   // Arms: shoulder -> elbow -> glove on the grip. Placed every frame (updateRiderArms) so the hands follow the handlebars
-  const matGlove = new THREE.MeshStandardMaterial({ color: 0x1b1b1b, roughness: 0.6 });
+  const matGlove = gritty(new THREE.MeshStandardMaterial({ color: 0x1b1b1b, roughness: 0.6 }), dirty('denim', 0.3, { wear: 0.6, mud: 0.5 }));
   const arms = [1, -1].map(side => {
     const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.075 * RIDER_SCALE, 0.065 * RIDER_SCALE, 1, 8), matJersey);
     const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.062 * RIDER_SCALE, 0.052 * RIDER_SCALE, 1, 8), matJersey);
@@ -2822,6 +2992,7 @@ function buildBike(palette) {
             vec3 tn = abs(tdet) * normal - 0.9 * tgrad; if (dot(tn, tn) > 1e-14 && dot(tn, normal) > 0.0) normal = normalize(tn);
           }`);
       };
+      gritty(tireMat, dirty('gravel', 0.6, { wear: 0.6, bump: 0.5, mud: 0.6 }));
     }
     const tireMesh = addPart(spin, new THREE.TorusGeometry(0.42, 0.14, 12, 24), tireMat, [0, 0, 0], { y: Math.PI / 2 }, true);        // tire
     tireMesh.scale.z = width;   // the torus is turned on its side, so its local z is the wheel's width
@@ -2871,7 +3042,7 @@ function buildBike(palette) {
   const rearWheel = createWheel(true);
 
   // Rear swingarm: two aluminium arms from a pivot low on the frame to the rear axle (re-aimed every frame as the wheel moves, see updateSwingarm)
-  const matAlu = new THREE.MeshStandardMaterial({ color: 0xb9bec7, metalness: 0.65, roughness: 0.35, envMap: envRT.texture, envMapIntensity: 0.9 });
+  const matAlu = gritty(new THREE.MeshStandardMaterial({ color: 0x8b9098, metalness: 0.5, roughness: 0.68, envMap: envRT.texture, envMapIntensity: 0.55 }), dirty('paint', 0.8, { wear: 0.35, bump: 0.3, rust: 0.3, mud: 0.5 }));   // brushed, not polished: bright sky must not turn it pure white
   const swingArms = [-1, 1].map(side => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.11, 1), matAlu);
     m.castShadow = true; group.add(m);
@@ -2886,8 +3057,8 @@ function buildBike(palette) {
     m.castShadow = true; parent.add(m);
     return m;
   };
-  const matPipe = new THREE.MeshStandardMaterial({ color: 0x8d8f96, metalness: 0.75, roughness: 0.4, envMap: envRT.texture, envMapIntensity: 0.9 });
-  const matCan = new THREE.MeshStandardMaterial({ color: 0xc4c7cf, metalness: 0.7, roughness: 0.3, envMap: envRT.texture, envMapIntensity: 0.9 });
+  const matPipe = gritty(new THREE.MeshStandardMaterial({ color: 0x8d8f96, metalness: 0.75, roughness: 0.4, envMap: envRT.texture, envMapIntensity: 0.9 }), dirty('rust', 0.5, { wear: 0.6, bump: 0.4, rust: 0.75, mud: 0.3 }));
+  const matCan = gritty(new THREE.MeshStandardMaterial({ color: 0xc4c7cf, metalness: 0.7, roughness: 0.3, envMap: envRT.texture, envMapIntensity: 0.9 }), dirty('paint', 0.8, { wear: 0.35, bump: 0.3, rust: 0.5, mud: 0.36 }));
   addTube(chassis, [0.21, 0.2, 0.42], [0.22, 0.36, -0.22], 0.032, 0.032, matPipe);        // header pipe
   addTube(chassis, [0.22, 0.36, -0.22], [0.25, 0.45, -0.45], 0.032, 0.05, matPipe);         // flares into the muffler
   addTube(chassis, [0.25, 0.45, -0.45], [0.265, 0.6, -1.31], 0.052, 0.074, matCan);         // muffler body
@@ -2901,7 +3072,7 @@ function buildBike(palette) {
   chassis.add(frontFork);
 
   // --- Machine gun: a plain gray box bolted beside the right grip, with a small muzzle flash
-  const matGun = new THREE.MeshStandardMaterial({ color: 0x6b6f75, roughness: 0.55, metalness: 0.4, envMap: envRT.texture, envMapIntensity: 0.9 });
+  const matGun = gritty(new THREE.MeshStandardMaterial({ color: 0x6b6f75, roughness: 0.55, metalness: 0.4, envMap: envRT.texture, envMapIntensity: 0.9 }), dirty('paint', 0.7, { wear: 0.4, bump: 0.3, rust: 0.5 }));
   const gunParts = [], flashes = [], flashMats = [];
   GUN.mounts.forEach((m, gi) => {                         // gun 1 on the left of the bars, gun 2 on the right, gun 3 faces backward off the tail
     const dir = gi === 2 ? -1 : 1;
@@ -2926,7 +3097,7 @@ function buildBike(palette) {
   const W = (x, y, z) => [x, y, z - 0.55];   // wing points, relative to the grip
   // Each half of the wing is cut from cloth panels between battens. The tips fold back into a dart for the second stage (see setWingSweep)
   const wingCols = (palette.wing || [0xd62839, 0xf4f1e8, 0xd62839]).map(c => new THREE.Color(c)), WING_N = 7;
-  const wingMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, side: THREE.DoubleSide, flatShading: true });
+  const wingMat = gritty(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, side: THREE.DoubleSide, flatShading: true }), dirty('canvas', 1.6, { wear: 0.55, bump: 0.6, mud: 0.24 }));
   const wingGeo = new THREE.BufferGeometry(), wingPos = new Float32Array(WING_N * 2 * 6 * 3), wingCol = new Float32Array(WING_N * 2 * 6 * 3);
   for (let h = 0, o = 0; h < 2; h++) for (let i = 0; i < WING_N; i++) {
     const c = wingCols[i === 2 || i === 3 ? 1 : i > 4 ? 2 % wingCols.length : 0];
@@ -2995,7 +3166,7 @@ function buildBike(palette) {
       varying vec3 vN; varying vec3 vV; varying float vAlong;
       void main() {
         float f = abs(dot(normalize(vN), normalize(vV)));          // bright in the middle, soft at the edges
-        float a = (0.3 + 0.7 * pow(f, 1.2)) * (1.0 - vAlong) * (1.0 - vAlong) * smoothstep(0.0, 0.05, vAlong) * uIntensity;
+        float a = pow(f, 2.0) * (1.0 - vAlong) * (1.0 - vAlong) * smoothstep(0.0, 0.05, vAlong) * uIntensity;   // nothing at the rim, so no hard outline
         gl_FragColor = vec4(uColor, a);
       }`
   });
@@ -3007,7 +3178,7 @@ function buildBike(palette) {
   beam.renderOrder = 5;
   lamp.add(beam);
 
-  return { group, chassis, setWingSweep, frontWheel, rearWheel, frontFork, handlebar, rider, arms, patch: patchMesh, jerseyMat: matJersey, pantsMat: matPants, helmetMat: matHelmet, visorMat: matVisor, bodyMat: matBody, swingArms, exhaustTip, gunParts, flashes, flashMats, glider,
+  return { group, chassis, mudLow: low, setWingSweep, frontWheel, rearWheel, frontFork, handlebar, rider, arms, patch: patchMesh, jerseyMat: matJersey, pantsMat: matPants, helmetMat: matHelmet, visorMat: matVisor, bodyMat: matBody, swingArms, exhaustTip, gunParts, flashes, flashMats, glider,
            lights: { lamp, lens: lensMat, tail: tailMat, beam: beamMat } };
 }
 
@@ -4196,6 +4367,7 @@ const ACTIONS = [
   { id: 'engine', label: 'Engine start / stop', def: 'KeyI' },
   { id: 'meleeL', label: 'Punch left', def: 'KeyQ' },
   { id: 'meleeR', label: 'Punch right', def: 'KeyE' },
+  { id: 'melee', label: 'Punch toward the nearest enemy', def: '' },
   { id: 'lights', label: 'Headlight & tail light', def: 'KeyL' },
   { id: 'mute', label: 'Mute sound', def: 'KeyM' },
   { id: 'reset', label: 'Reset bike', def: 'KeyR' },
@@ -4211,6 +4383,7 @@ const ACTIONS = [
   { id: 'healthbars', label: 'Enemy health bars', def: 'KeyH' },
   { id: 'view', label: 'First person view (switches between the two first person views)', def: 'KeyC' },
   { id: 'camDist', label: 'Chase camera (close / medium / far); re-centers a dragged camera', def: 'KeyV' },
+  { id: 'mirror', label: 'Rear-view mirror (full / glass only / off)', def: 'KeyN' },
   { id: 'behind', label: 'Look behind / fire rear gun', def: 'Tab' },
   { id: 'rings', label: 'Terrain rings (debug)', def: 'KeyG' },
 ];
@@ -4265,8 +4438,8 @@ function assignKey(actionId, code) {
 // Triggers are analog (half a pull = half the throttle or brake); the left stick steers (side to side; under the glider up / down tilts the wing);
 // the right stick moves the camera. Every button can be rebound in Options > Controls; the sticks and Start are fixed.
 const PAD_NAMES = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'L-Stick', 'R-Stick', 'D-Up', 'D-Down', 'D-Left', 'D-Right', 'Guide'];
-// (Leaning back and forward in the air is on the left stick, so Y and B are free for the camera and the target lock. The hard pull for a wheelie on the ground is D-Right.)
-const PAD_DEFAULT = { rearBrake: 0, target: 1, fire: 2, camDist: 3, meleeL: 4, meleeR: 5, brake: 6, gas: 7, healthbars: 8, glider: 10, behind: 11, lights: 12, engine: 13, view: 14, wheelie: 15 };
+// (Leaning back and forward in the air is on the left stick, so Y and B are free for the camera and the target lock. LB fires the rear gun, looking behind or not. The hard pull for a wheelie on the ground is D-Right.)
+const PAD_DEFAULT = { rearBrake: 0, target: 1, fire: 2, camDist: 3, gun3: 4, melee: 5, brake: 6, gas: 7, healthbars: 8, glider: 10, behind: 11, lights: 12, mirror: 13, view: 14, wheelie: 15 };
 const PAD_STICK_STEER = { left: 'L-Stick ←', right: 'L-Stick →' };     // fixed on the left stick
 const PAD_RESERVED = 9;                                                            // Start always pauses
 const padBindings = {}, padToAction = {};
@@ -4283,6 +4456,16 @@ function loadPadBindings() {
       saveSetting('padBindings', JSON.stringify(saved));
     }
     saveSetting('padBindingsV', '2');
+  }
+  // The mirror took D-pad down from the engine switch, which is easy to press by accident (the engine keeps its key)
+  if (loadSetting('padBindingsV', '1') === '2') {
+    if (saved.engine === 13 && !(saved.mirror >= 0)) { Object.assign(saved, { engine: -1, mirror: 13 }); saveSetting('padBindings', JSON.stringify(saved)); }
+    saveSetting('padBindingsV', '3');
+  }
+  // LB used to punch left and RB right: LB is the rear gun now, and RB punches to whichever side somebody is on
+  if (loadSetting('padBindingsV', '1') === '3') {
+    if (saved.meleeL === 4 && saved.meleeR === 5 && !(saved.gun3 >= 0) && !(saved.melee >= 0)) { Object.assign(saved, { meleeL: -1, meleeR: -1, gun3: 4, melee: 5 }); saveSetting('padBindings', JSON.stringify(saved)); }
+    saveSetting('padBindingsV', '4');
   }
   const taken = new Set();
   for (const a of ACTIONS) {
@@ -4671,14 +4854,15 @@ function renderHelp() {
     k('wheelie') + ' / ' + k('nose') + ': Wheelie / Air Pitch',
     k('shiftDown') + ' / ' + k('shiftUp') + ': Shift down / up',
     k('fire') + ': Fire machine gun(s)',
-    k('meleeL') + ' / ' + k('meleeR') + ': Punch left / right',
+    inputIsPad && padBindings.melee >= 0 ? k('melee') + ': Punch toward the nearest enemy' : k('meleeL') + ' / ' + k('meleeR') + ': Punch left / right',
     k('gun1') + ' / ' + k('gun2') + ' / ' + k('gun3') + ': Fire only gun 1 / gun 2 / the rear gun',
     k('gunLink') + ': Link / unlink the guns',
     k('glider') + ': Hang glider out / in (' + (inputIsPad ? '<b>L-Stick</b> tilts forward / back and banks' : k('gas') + ' / ' + k('brake') + ' tilt forward / back') + ')',
     k('cruise') + ': Cruise control (hold throttle)',
     k('view') + ': First person view (again: with / without the bike)',
     k('camDist') + ': Chase camera close / medium / far (re-centers a dragged camera; ' + (inputIsPad ? 'move the <b>R-Stick</b> to orbit)' : 'drag with the left mouse button to orbit)'),
-    k('behind') + ': ' + (lookToggleMode ? 'Press to look behind, press again to look forward' : 'Hold to look behind') + ' (' + k('fire') + ' fires the rear gun)',
+    k('mirror') + ': Rear-view mirror: full / glass only / off (its crosshair is the rear gun)',
+    k('behind') + ': ' + (lookToggleMode ? 'Press to look behind, press again to look forward' : 'Hold to look behind') + ' (' + k('fire') + ' or ' + k('gun3') + ' fires the rear gun)',
     k('healthbars') + ': Enemy health bars',
     k('engine') + ': Engine on / off',
     k('lights') + ': Headlight &amp; tail light',
@@ -4784,6 +4968,8 @@ bindCameraSlider('fov-fp', 'fovFP', v => Math.round(v) + '&deg;', v => { camSett
 const weatherSelect = document.getElementById('weather-mode');
 weatherSelect.addEventListener('change', e => { sky.weather = e.target.value; weatherSelect.blur(); saveSetting('weather', sky.weather); });
 const gritToggle = document.getElementById('grit-toggle');
+const photoToggle = document.getElementById('photo-toggle'); photoToggle.checked = surfWant.on;
+photoToggle.addEventListener('change', e => { setPhotoTextures(e.target.checked); saveSetting('photos', e.target.checked ? '1' : '0'); e.target.blur(); });
 const tireSelect = document.getElementById('tire-style');
 tireSelect.addEventListener('change', e => { setTireStyle(e.target.value); saveSetting('tire', e.target.value); e.target.blur(); });
 { const t = loadSetting('tire'); if (t && ['tapered', 'low', 'bump', 'smooth'].includes(t)) { tireSelect.value = t; setTireStyle(t); } }
@@ -4954,7 +5140,7 @@ function buildWarehouseModel(W) {
     m.castShadow = cast; m.receiveShadow = true; warehouseGroup.add(m); return m;
   };
   // corrugated metal: the ribs run up the wall, so the texture repeats along the wall's length
-  const sheet = (len) => { const tx = wallTex.clone(); tx.needsUpdate = true; tx.repeat.set(Math.max(1, Math.round(len / 1.2)) / 8, 1); return new THREE.MeshStandardMaterial({ map: tx, roughness: 0.62, metalness: 0.45 }); };
+  const sheet = (len) => { const tx = wallTex.clone(); tx.needsUpdate = true; tx.repeat.set(Math.max(1, Math.round(len / 1.2)) / 8, 1); return gritty(new THREE.MeshStandardMaterial({ map: tx, roughness: 0.62, metalness: 0.45 }), { photo: SURF.tin, size: 3.6, bump: 1.4, rust: 0.62, mud: 0.25, world: true }); };
   const wallMats = { x: sheet(W.hx * 2), z: sheet(W.hz * 2), door: sheet(W.hx - W.doorHalf) };
   box(L, R, F - t, F, 0, H, wallMats.x);                                  // back
   box(L, L + t, B, F, 0, H, wallMats.z);                                  // sides
@@ -4962,7 +5148,7 @@ function buildWarehouseModel(W) {
   box(L, W.x - W.doorHalf, B, B + t, 0, H, wallMats.door);                // front, either side of the door
   box(W.x + W.doorHalf, R, B, B + t, 0, H, wallMats.door);
   box(W.x - W.doorHalf, W.x + W.doorHalf, B, B + t, W.doorH, H, wallMats.door);
-  const roofMat = new THREE.MeshStandardMaterial({ color: 0x4b5258, roughness: 0.8, metalness: 0.3 });
+  const roofMat = gritty(new THREE.MeshStandardMaterial({ color: 0x4b5258, roughness: 0.8, metalness: 0.3 }), { photo: SURF.tin, size: 4.2, bump: 1.4, rust: 0.7, turn: true, world: true });
   // roof: two slopes meeting at a spine that runs the long way (z), with an overhang; the gable ends are filled in
   const half = W.hx + 0.8, len = F + 0.8 - (B - 1.2), slopeLen = Math.hypot(half, W.ridge), ang = Math.atan2(W.ridge, half);
   for (const side of [-1, 1]) {
@@ -4976,16 +5162,16 @@ function buildWarehouseModel(W) {
     const gm = new THREE.Mesh(new THREE.ExtrudeGeometry(gableShape, { depth: t, bevelEnabled: false }), wallMats.x);
     gm.position.set(W.x, f + H, gz); gm.castShadow = true; gm.receiveShadow = true; warehouseGroup.add(gm);
   }
-  const trim = new THREE.MeshStandardMaterial({ color: 0xe0b020, roughness: 0.6 });
+  const trim = gritty(new THREE.MeshStandardMaterial({ color: 0xe0b020, roughness: 0.6 }), { photo: SURF.paint, size: 2.4, wear: 0.4, flake: 0.7, rust: 0.4, world: true });
   box(W.x - W.doorHalf - 0.35, W.x - W.doorHalf, B - 0.1, B + t + 0.1, 0, W.doorH + 0.3, trim, false);   // yellow door frame
   box(W.x + W.doorHalf, W.x + W.doorHalf + 0.35, B - 0.1, B + t + 0.1, 0, W.doorH + 0.3, trim, false);
   box(W.x - W.doorHalf - 0.35, W.x + W.doorHalf + 0.35, B - 0.1, B + t + 0.1, W.doorH, W.doorH + 0.5, trim, false);
-  const stripe = new THREE.MeshStandardMaterial({ color: 0xc23b22, roughness: 0.7 });
+  const stripe = gritty(new THREE.MeshStandardMaterial({ color: 0xc23b22, roughness: 0.7 }), { photo: SURF.paint, size: 2.4, wear: 0.4, flake: 0.8, rust: 0.35, world: true });
   box(L, R, B - 0.05, B + t + 0.05, H - 1.4, H - 0.9, stripe, false);     // a red band along the top of the front
   // inside: columns, crates and light panels (the sun is blocked by the roof, so the panels glow on their own)
-  const colMat = new THREE.MeshStandardMaterial({ color: 0x6d7378, roughness: 0.8 });
+  const colMat = gritty(new THREE.MeshStandardMaterial({ color: 0x8d8d88, roughness: 0.8 }), { photo: SURF.concrete, size: 4, mud: 0.45, world: true });
   for (const b of W.boxes.slice(6, 12)) box(b.x0, b.x1, b.z0, b.z1, 0, H, colMat);
-  const crateMat = new THREE.MeshStandardMaterial({ color: 0x8a6a3c, roughness: 0.9 });
+  const crateMat = gritty(new THREE.MeshStandardMaterial({ color: 0x9a7850, roughness: 0.9 }), { photo: SURF.plank, size: 4.4, bump: 1.4, mud: 0.4, world: true });
   for (const b of W.boxes.slice(12)) box(b.x0, b.x1, b.z0, b.z1, 0, b.y1 - f, crateMat);
   const lamp = new THREE.MeshBasicMaterial({ color: 0xfff3d6 });
   for (const lx of [-8, 0, 8]) for (const lz of [-16, -4, 8, 18]) box(W.x + lx - 1.4, W.x + lx + 1.4, W.z + lz - 0.4, W.z + lz + 0.4, H - 0.35, H - 0.2, lamp, false);
@@ -5043,7 +5229,7 @@ function makeBarkMaterial(finer = 1) {
       diffuseColor.rgb *= mix(1.0, ${finer > 1 ? '0.25 + 1.5 * bH' : '0.55 + 0.9 * bH'}, bFade);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       if (bFade > 0.0) {
-        float gh = bH * ${finer > 1 ? '2.4 * smoothstep(0.06, 0.35, abs(dot(normal, normalize(vViewPosition))))' : '0.8'} * bFade;      // (flatter toward the trunk's outline, where bumps would only sparkle)
+        float gh = bH * ${finer > 1 ? (57.6 / finer).toFixed(1) + ' * smoothstep(0.06, 0.35, abs(dot(normal, normalize(vViewPosition))))' : '0.8'} * bFade;      // (flatter toward the trunk's outline, where bumps would only sparkle)
         vec3 sp = -vViewPosition;
         vec3 sx = dFdx(sp), sy = dFdy(sp);
         vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
@@ -5128,9 +5314,9 @@ function makeBarkMaterial(finer = 1) {
     if (rnd() < 0.3) tryRock(x, z, false);
   }
   // trees: a trunk and two cones of needles, drawn instanced
-  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.45, 0.65, 4, 12, 6), makeBarkMaterial(), Math.max(1, trees.length));
-  const crown1 = new THREE.InstancedMesh(new THREE.ConeGeometry(3.0, 6.5, 8), new THREE.MeshStandardMaterial({ color: 0x2f5d34, roughness: 0.9 }), Math.max(1, trees.length));
-  const crown2 = new THREE.InstancedMesh(new THREE.ConeGeometry(2.1, 5, 8), new THREE.MeshStandardMaterial({ color: 0x3a6f3c, roughness: 0.9 }), Math.max(1, trees.length));
+  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.45, 0.65, 4, 12, 6), gritty(makeBarkMaterial(), { photo: SURF.bark, size: 9, wear: 0.85, bump: 1.4, world: true }), Math.max(1, trees.length));
+  const crown1 = new THREE.InstancedMesh(new THREE.ConeGeometry(3.0, 6.5, 8), gritty(new THREE.MeshStandardMaterial({ color: 0x2f5d34, roughness: 0.95 }), { photo: SURF.leaves, size: 7, bump: 2.2, world: true }), Math.max(1, trees.length));
+  const crown2 = new THREE.InstancedMesh(new THREE.ConeGeometry(2.1, 5, 8), gritty(new THREE.MeshStandardMaterial({ color: 0x3a6f3c, roughness: 0.95 }), { photo: SURF.leaves, size: 7, bump: 2.2, world: true }), Math.max(1, trees.length));
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v3 = new THREE.Vector3(), sc3 = new THREE.Vector3();
   trees.forEach((t, i) => {
     sc3.set(t.sc, t.sc, t.sc);
@@ -5167,17 +5353,18 @@ function makeBarkMaterial(finer = 1) {
     ROAD.pickups.push({ x, y, z, mesh, taken: false, ph: rnd() * 6.28 });
   });
   ROAD.PICK = PICK;
-  const rockMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({ color: 0x80848b, roughness: 0.95, flatShading: true }), Math.max(1, rocks.length));
+  const rockMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), gritty(new THREE.MeshStandardMaterial({ color: 0x8c8880, roughness: 0.95, flatShading: true }), { photo: SURF.rock, size: 5.5, bump: 1.8, mud: 0.3, world: true }), Math.max(1, rocks.length));
   rocks.forEach((r, i) => { q.setFromAxisAngle(WORLD_UP_V, r.ry); rockMesh.setMatrixAt(i, m4.compose(v3.set(r.x, r.y + r.sy * 0.25, r.z), q, sc3.set(r.sx, r.sy, r.sz))); });
   rockMesh.count = rocks.length; rockMesh.castShadow = true; rockMesh.receiveShadow = true; rockMesh.frustumCulled = false; roadGroup.add(rockMesh);
-  const shedMat = new THREE.MeshStandardMaterial({ color: 0xb8a98a, roughness: 0.9 }), roofM = new THREE.MeshStandardMaterial({ color: 0x4a3f3a, roughness: 0.8 }), doorM = new THREE.MeshStandardMaterial({ color: 0x2a2a2e, roughness: 0.7 });
+  const shedMat = gritty(new THREE.MeshStandardMaterial({ color: 0xb8a98a, roughness: 0.9 }), { photo: SURF.plank, size: 5, bump: 1.4, mud: 0.45, bare: 0.25, turn: true, world: true });
+  const roofM = gritty(new THREE.MeshStandardMaterial({ color: 0x6a5f58, roughness: 0.8 }), { photo: SURF.tin, size: 3.6, bump: 1.4, rust: 0.85, world: true }), doorM = gritty(new THREE.MeshStandardMaterial({ color: 0x4a3f38, roughness: 0.8 }), { photo: SURF.plank, size: 3.4, bump: 1.4, mud: 0.5, turn: true, world: true });
   for (const b of sheds) {
     const body = new THREE.Mesh(new THREE.BoxGeometry(b.hx * 2, 8, b.hz * 2), shedMat); body.position.set(b.x, b.y + 2, b.z); body.castShadow = body.receiveShadow = true; roadGroup.add(body);
     const roof = new THREE.Mesh(new THREE.BoxGeometry(b.hx * 2 + 1.6, 0.8, b.hz * 2 + 1.6), roofM); roof.position.set(b.x, b.y + 6.4, b.z); roof.castShadow = true; roadGroup.add(roof);
     const door = new THREE.Mesh(new THREE.BoxGeometry(4, 5, 0.3), doorM); door.position.set(b.x, b.y + 0.5, b.z - b.hz - 0.1); roadGroup.add(door);
   }
   // poles every ~100 units down one side, wires between them, and a street light every quarter mile (about 575 units)
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2f, roughness: 0.95 }), metalMat = new THREE.MeshStandardMaterial({ color: 0x4c5158, roughness: 0.6, metalness: 0.4 });
+  const poleMat = gritty(new THREE.MeshStandardMaterial({ color: 0x7a5a3e, roughness: 0.95 }), { photo: SURF.plank, size: 3, bump: 1.2, mud: 0.3, turn: true, world: true }), metalMat = gritty(new THREE.MeshStandardMaterial({ color: 0x5c6168, roughness: 0.6, metalness: 0.4 }), { photo: SURF.paint, size: 2, wear: 0.4, rust: 0.6, world: true });
   const spans = [], lights = [];
   let nextLight = 300;
   for (let s = 40; s < ROAD.len - 30; s += 200) {          // poles 200 apart
@@ -5216,7 +5403,7 @@ function makeBarkMaterial(finer = 1) {
     uniforms: { uI: roadLight, uColor: { value: new THREE.Color(1.0, 0.62, 0.18) } },
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     vertexShader: 'varying vec3 vN; varying vec3 vV; varying float vA; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vA = clamp(-position.y / ' + H.toFixed(1) + ', 0.0, 1.0); gl_Position = projectionMatrix * mv; }',
-    fragmentShader: 'uniform vec3 uColor; uniform float uI; varying vec3 vN; varying vec3 vV; varying float vA; void main() { float f = abs(dot(normalize(vN), normalize(vV))); float a = (0.12 + 0.5 * pow(f, 1.4)) * (1.0 - vA * 0.8) * smoothstep(0.0, 0.06, vA) * uI * 1.3; gl_FragColor = vec4(uColor, a); }'
+    fragmentShader: 'uniform vec3 uColor; uniform float uI; varying vec3 vN; varying vec3 vV; varying float vA; void main() { float f = abs(dot(normalize(vN), normalize(vV))); float a = 0.62 * pow(f, 2.4) * pow(1.0 - vA, 1.3) * smoothstep(0.0, 0.06, vA) * uI; gl_FragColor = vec4(uColor, a); }'
   });
   const coneGeo = new THREE.ConeGeometry(LR, H, 28, 1, true); coneGeo.translate(0, -H / 2, 0);
   const poolMat = new THREE.ShaderMaterial({
@@ -5246,9 +5433,9 @@ function makeBarkMaterial(finer = 1) {
     const len = gj.flat + gj.ramp * 2 + 2, bw = ROAD.halfW + 1, br = new THREE.Group();
     const ha = roadAt(gj.s - len / 2).h, hb = roadAt(gj.s + len / 2).h;       // the deck follows the road's own slope, so it meets the ground flush at both ends
     br.position.set(gp.x, (ha + hb) / 2, gp.z); br.rotation.order = 'YXZ'; br.rotation.set(-Math.atan2(hb - ha, len), Math.atan2(gp.tx, gp.tz), 0); roadGroup.add(br);
-    const conc = new THREE.MeshStandardMaterial({ color: 0x6f6c68, roughness: 0.9 }), steel = new THREE.MeshStandardMaterial({ color: 0x59606a, roughness: 0.55, metalness: 0.5 });
+    const conc = gritty(new THREE.MeshStandardMaterial({ color: 0x85817b, roughness: 0.9 }), { photo: SURF.concrete, size: 5, mud: 0.4, world: true }), steel = gritty(new THREE.MeshStandardMaterial({ color: 0x666d76, roughness: 0.55, metalness: 0.5 }), { photo: SURF.paint, size: 2.6, wear: 0.4, rust: 0.7, world: true });
     const box = (w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; br.add(m); return m; };
-    { const dk = box(bw * 2, 0.5, len, conc, 0, 0.03 - 0.25, 0); dk.material = dk.material.clone(); dk.material.polygonOffset = true; dk.material.polygonOffsetFactor = -2; dk.material.polygonOffsetUnits = -2; }                                    // deck, its top just above the road surface
+    { const dk = box(bw * 2, 0.5, len, conc, 0, 0.03 - 0.25, 0); { const from = dk.material; dk.material = from.clone(); dk.material.onBeforeCompile = from.onBeforeCompile; dk.material.customProgramCacheKey = from.customProgramCacheKey; } dk.material.polygonOffset = true; dk.material.polygonOffsetFactor = -2; dk.material.polygonOffsetUnits = -2; }                                    // deck, its top just above the road surface
     for (const sd of [-1, 1]) {
       box(0.7, 5.2, len, conc, sd * (bw - 0.3), -2.5, 0);                              // side girders down toward the water
       box(0.22, 0.22, len, steel, sd * (bw - 0.3), 1.15, 0);                           // top rail
@@ -5515,7 +5702,7 @@ function stepWarehouse() {
       W.phase = 'flee'; dbgLog('PHASE: flee - the squad runs for warehouse 2');
       for (const r of aiRiders) if (r.ai.hostile && !r.ai.chaser && !r.state.crashed) { r.ai.mode = 'flee'; r.ai.target = { x: WAREHOUSE2.x, z: WAREHOUSE2.z - WAREHOUSE2.hz - 40 }; r.ai.fleeAt = 0; }
       if (ms && !ms.fled) { ms.fled = true; speakLine('Stop them, before they get away with our goods!', undefined, () => setTimeout(() => {
-        if (game.mission === ms && !ms.done && !game.paused) speakLine('You can melee with ' + actionLabel('meleeL') + ' and ' + actionLabel('meleeR') + ' buttons', 'You can melee with ' + actionLabel('meleeL') + ' and ' + actionLabel('meleeR') + ' buttons.', () => setTimeout(() => {
+        if (game.mission === ms && !ms.done && !game.paused) speakLine('You can melee with ' + meleeLabel(), 'You can melee with ' + meleeLabel() + '.', () => setTimeout(() => {
           if (game.mission === ms && !ms.done && !game.paused) speakLine('You can mash melee for a high attack speed', 'You can mash melee for a high attack speed.');
         }, 1200));
       }, 2500)); }
@@ -5952,6 +6139,7 @@ window.addEventListener('keydown', e => {
   doAction(codeToAction[e.code]);
 });
 
+const meleeLabel = () => inputIsPad && padBindings.melee >= 0 ? 'the ' + actionLabel('melee') + ' button' : actionLabel('meleeL') + ' and ' + actionLabel('meleeR') + ' buttons';
 // What a key or controller button does when it is pressed (the held actions are read from heldAct() instead)
 function doAction(action) {
   if (!action) return;
@@ -5973,6 +6161,7 @@ function doAction(action) {
   else if (action === 'cruise') player.cruise = !player.cruise;
   else if (action === 'view') setViewMode(viewMode === 1 ? 2 : 1);   // chase -> first person, then between the two first person views
   else if (action === 'camDist') cycleCamDist();
+  else if (action === 'mirror') cycleMirror();
   else if (action === 'behind' && lookToggleMode) lookToggled = !lookToggled;
 
   // Manual shifting; auto-shift still runs too
@@ -6786,7 +6975,7 @@ function stepBail(rider) {
     w.pitch += (0 - w.pitch) * gainPerStep(0.04); w.roll += ((w.roll >= 0 ? 1.45 : -1.45) - w.roll) * gainPerStep(0.05);
   }
   w.pitch += w.av * TICK_SCALE;
-  m.group.position.copy(w.pos); m.group.rotation.set(w.pitch, w.yaw, w.roll, 'YXZ');
+  m.group.position.copy(w.pos); m.mudLow.value = w.pos.y - 0.75; m.group.rotation.set(w.pitch, w.yaw, w.roll, 'YXZ');
   if (b.t >= BAIL.time) endBail(rider);
   return { forward: new THREE.Vector3(Math.sin(s.yaw), 0, Math.cos(s.yaw)), forwardSpeed: 0 };
 }
@@ -6986,7 +7175,9 @@ function stepPlayer() {
     for (let gi = 0; gi < 2; gi++) if (player.gunOn[gi] && isSemi(player, gi)) { fireSemi(player, gi, true); break; }
   }
   stepAmmo(player);
-  stepMelee(player, heldAct('meleeL') && !game.paused && !player.bail, heldAct('meleeR') && !game.paused && !player.bail);
+  if (!heldAct('melee')) player.punchSide = 0; else if (!player.punchSide) player.punchSide = punchSide(player);      // (the side is chosen when you press, and kept until you let go)
+  const canPunch = !game.paused && !player.bail;
+  stepMelee(player, canPunch && (heldAct('meleeL') || player.punchSide > 0), canPunch && (heldAct('meleeR') || player.punchSide < 0));
   // looking back: the fire keys work the rear gun instead of the front ones
   if (behind) { stepGun(player, [false, false], player.gunLink); stepRearGun(player, any || controls.gun3); }
   else {
@@ -7074,7 +7265,7 @@ function syncBikeMeshes(rider, euler, forwardSpeed) {
   const state = rider.state;
   const model = rider.model;
 
-  model.group.position.copy(state.pos);
+  model.group.position.copy(state.pos); model.mudLow.value = state.pos.y - 0.75;
   model.group.rotation.copy(euler);
 
   // Lean over the tyre contact patch, not around the bike's middle: shift the bike sideways by
@@ -7320,6 +7511,106 @@ function showCamNote(text) {
   camNoteEl.textContent = text; camNoteEl.style.opacity = 1;
   clearTimeout(camNoteT); camNoteT = setTimeout(() => { camNoteEl.style.opacity = 0; }, 1200);
 }
+/* ----------------------------------------------------------------------------
+   12b. REAR-VIEW MIRROR (key N, or D-pad down)
+   One button goes round: the whole mirror, only its glass, no mirror. The world behind the bike is drawn a second time into a small picture (with the shadows
+   that are already there), and the glass shows it the wrong way round, as a mirror does. The crosshair in the glass is where the rear gun points; it turns red
+   when the aim assist has somebody. While you look behind there is no mirror.
+   -------------------------------------------------------------------------- */
+const MIRROR_MODES = ['Off', 'Glass only', 'Full'];
+const MIRROR = { aspect: 3.5, fov: 17, down: 0.02 };        // the glass (width / height), the height of its view in degrees, and how far it looks down (radians)
+const mirror = { mode: clamp(parseInt(loadSetting('mirror', GFX_PHONE ? '0' : '2'), 10) || 0, 0, 2), shown: false, room: 0, wide: 0, scene: null, cam: null, view: null, body: null, glass: null, rt: null, ready: false, last: 0 };
+function setMirrorMode(mode) {
+  mirror.mode = mode; saveSetting('mirror', String(mode));
+  const el = document.getElementById('mirror-mode'); if (el) el.value = String(mode);
+}
+{ const el = document.getElementById('mirror-mode'); if (el) { el.value = String(mirror.mode); el.addEventListener('change', () => { setMirrorMode(+el.value); el.blur(); }); } }
+function cycleMirror() { setMirrorMode((mirror.mode + 2) % 3); showCamNote('Mirror: ' + MIRROR_MODES[mirror.mode]); }
+
+// The outline of the glass and its housing: a wide rounded shape, a little narrower at the bottom
+function mirrorShape(w, h, r, S = THREE.Shape) {
+  const s = new S(), X = w / 2, Y = h / 2, k = 0.955, x1 = X * k;       // k: how much narrower the bottom is
+  s.moveTo(-X + r, Y); s.quadraticCurveTo(0, Y * 1.05, X - r, Y); s.quadraticCurveTo(X, Y, X - 0.002, Y - r); s.lineTo(x1 + 0.004, -Y + r);
+  s.quadraticCurveTo(x1, -Y, x1 - r, -Y); s.quadraticCurveTo(0, -Y * 1.05, -x1 + r, -Y); s.quadraticCurveTo(-x1, -Y, -x1 - 0.004, -Y + r); s.lineTo(-X + 0.002, Y - r); s.quadraticCurveTo(-X, Y, -X + r, Y);
+  return s;
+}
+function buildMirror() {
+  const W = 1, H = 1 / MIRROR.aspect, sc = mirror.scene = new THREE.Scene(), body = mirror.body = new THREE.Group();
+  mirror.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 20); mirror.cam.position.z = 10;
+  mirror.view = new THREE.PerspectiveCamera(MIRROR.fov, MIRROR.aspect, 0.5, camera.far);
+  mirror.sky = new THREE.HemisphereLight(0xffffff, 0x4a4036, 0.8); mirror.sun = new THREE.DirectionalLight(0xffffff, 0.8); mirror.sun.position.set(-3, 6, 7); sc.add(mirror.sky, mirror.sun);
+  const plastic = new THREE.MeshStandardMaterial({ color: 0x25262a, roughness: 0.6 }), metal = new THREE.MeshStandardMaterial({ color: 0x3a3c41, roughness: 0.45, metalness: 0.3 });
+  const add = (geo, mat, x, y, z, rx = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.x = rx; body.add(m); return m; };
+  const rim = mirrorShape(W + 0.05, H + 0.05, 0.085); rim.holes.push(mirrorShape(W - 0.004, H - 0.004, 0.06, THREE.Path));
+  add(new THREE.ExtrudeGeometry(rim, { depth: 0.03, bevelEnabled: true, bevelThickness: 0.014, bevelSize: 0.012, bevelSegments: 5, curveSegments: 14 }), plastic, 0, 0, 0);
+  add(new THREE.ExtrudeGeometry(mirrorShape(W + 0.02, H + 0.02, 0.085), { depth: 0.09, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.03, bevelSegments: 6, curveSegments: 14 }), plastic, 0, 0.012, -0.16);
+  add(new THREE.CylinderGeometry(0.024, 0.034, 0.3, 16), metal, 0, H / 2 + 0.17, -0.13, 0.25);                        // the stem to the roof, its ball joint, and the night-time tab underneath
+  add(new THREE.SphereGeometry(0.046, 18, 12), metal, 0, H / 2 + 0.055, -0.1);
+  add(new THREE.ExtrudeGeometry(mirrorShape(0.1, 0.05, 0.02), { depth: 0.02, bevelEnabled: true, bevelThickness: 0.007, bevelSize: 0.007, bevelSegments: 3 }), metal, 0, -H / 2 - 0.052, 0.0);
+  sc.add(body);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, toneMapped: false,
+    uniforms: { tView: { value: null }, uH: { value: H }, uPx: { value: 400 }, uAim: { value: new THREE.Vector2(9, 9) }, uHot: { value: 0 }, uBare: { value: 0 } },
+    vertexShader: 'varying vec2 vP; void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      varying vec2 vP; uniform sampler2D tView; uniform float uH, uPx, uHot, uBare; uniform vec2 uAim;      // vP: the place on the glass, 1 = its width; uPx: how many pixels wide it is
+      float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
+      float line(float d, float w) { return 1.0 - smoothstep(w - 0.5, w + 0.5, abs(d)); }                    // d and w in pixels
+      void main() {
+        vec3 c = texture2D(tView, vec2(0.5 - vP.x, 0.5 + vP.y / uH)).rgb * vec3(0.93, 0.955, 0.95);
+        vec2 e = vec2(0.5 - 0.022 * (0.5 - vP.y / uH), uH * 0.51) - abs(vP); float edge = min(e.x, e.y);
+        float dust = smoothstep(0.5, 0.95, n2(vP * vec2(9.0, 14.0)) * 0.6 + n2(vP * 41.0) * 0.4) + 0.5 * smoothstep(0.06, 0.0, edge) * n2(vP * 23.0);      // road dust, thickest along the rim
+        c = mix(c, vec3(dot(c, vec3(0.333))) * vec3(1.0, 0.93, 0.8) + 0.07, 0.3 * dust);
+        float bevel = 1.0 - smoothstep(0.0, 0.011, edge); c = mix(c, c * 0.55 + mix(0.08, 0.32, smoothstep(-0.12, 0.13, vP.y)), bevel * (0.35 + 0.45 * uBare));                 // the ground edge of the glass
+        vec2 d = (vP - uAim) * uPx; float k = clamp(uPx / 400.0, 0.75, 2.2), r = length(d), R = 13.0 * k;
+        float ring = line(r - R, 0.8 * k), cross = max(line(d.x, 0.5 * k) * step(abs(d.y), R + 5.0 * k) * step(3.0 * k, abs(d.y)), line(d.y, 0.5 * k) * step(abs(d.x), R + 5.0 * k) * step(3.0 * k, abs(d.x)));
+        float halo = max(line(r - R, 2.0 * k), max(line(d.x, 1.6 * k) * step(abs(d.y), R + 6.0 * k), line(d.y, 1.6 * k) * step(abs(d.x), R + 6.0 * k)) * step(2.0 * k, r));
+        c = mix(c, vec3(0.05), 0.45 * halo); c = mix(c, mix(vec3(1.0, 0.9, 0.62), vec3(1.0, 0.27, 0.13), uHot), max(ring, cross));
+        gl_FragColor = vec4(c, 1.0);
+      }` });
+  const glass = mirror.glass = new THREE.Mesh(new THREE.ShapeGeometry(mirrorShape(W, H, 0.06), 14), mat); glass.position.z = 0.02; sc.add(glass);
+}
+const _mirE = new THREE.Euler(), _mirQ = new THREE.Quaternion(), _mirT = new THREE.Quaternion(), _mirV = new THREE.Vector3(), _mirSize = new THREE.Vector2();
+// Called once a frame, after the main picture
+function drawMirror(now) {
+  const show = mirror.mode > 0 && !game.quit && !game.workshop && !look.held && look.amt < 0.02 && !CAMP.cut && !player.bail && !player.dead && !document.body.classList.contains('ui-hidden');
+  renderer.getSize(_mirSize); const vw = _mirSize.x, vh = _mirSize.y, w = Math.min(vw * 0.31, vh * 0.72, 520), h = w / MIRROR.aspect, full = mirror.mode === 2, top = full ? h * 0.36 : 12;
+  if (show !== mirror.shown || show && Math.round(top + h) !== mirror.room) {                    // the mission clock, the boss's health bar and the markers move down to make room
+    mirror.shown = show; mirror.room = Math.round(top + h); mirror.wide = w; mirror.ready = false; document.documentElement.style.setProperty('--mirror', show ? Math.round(mirror.room + (full ? h * 0.24 : 0)) + 'px' : '0px');
+  }
+  if (!show) return;
+  if (!mirror.scene) buildMirror();
+  const dpr = renderer.getPixelRatio(), pw = Math.min(1024, Math.round(w * dpr)), ph = Math.round(pw / MIRROR.aspect);
+  if (!mirror.rt || mirror.rt.width !== pw) {
+    if (mirror.rt) mirror.rt.dispose();
+    const opt = { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false };
+    mirror.rt = renderer.capabilities.isWebGL2 && !GFX_PHONE ? new THREE.WebGLMultisampleRenderTarget(pw, ph, opt) : new THREE.WebGLRenderTarget(pw, ph, opt);
+    mirror.glass.material.uniforms.tView.value = mirror.rt.texture;
+  }
+  // Where it looks from: the rider's eyes, straight back. It is steadier than the bike, and in the chase view it only leans a little with it
+  const s = player.state, V = mirror.view, u = mirror.glass.material.uniforms, dt = Math.min(0.1, Math.max(0, now - mirror.last) / 1000); mirror.last = now;
+  _mirQ.setFromEuler(_mirE.set(s.pitch, s.yaw, s.roll * (viewMode ? 1 : 0.35), 'YXZ'));
+  if (!mirror.ready) { _mirT.copy(_mirQ); mirror.ready = true; } else _mirT.slerp(_mirQ, 1 - Math.exp(-28 * dt));
+  _mirE.set(s.pitch, s.yaw, s.roll, 'YXZ'); V.position.copy(FP_EYE).applyEuler(_mirE).add(s.pos);
+  V.quaternion.copy(_mirT).multiply(_mirQ.setFromAxisAngle(_fpAxisX, -MIRROR.down));
+  V.updateMatrixWorld();
+  _mirV.set(0, 0, -20000).applyEuler(_mirE).add(V.position).project(V);
+  const gun = player.gunOn[2] && !s.crashed; u.uAim.value.set(gun ? -_mirV.x / 2 : 9, _mirV.y / 2 / MIRROR.aspect); u.uHot.value = player.rearLock ? 1 : 0; u.uPx.value = pw; u.uBare.value = full ? 0 : 1;
+
+  const mine = player.model.group, seen = mine.visible, auto = renderer.shadowMap.autoUpdate, clear = renderer.autoClear;
+  mine.visible = false; renderer.shadowMap.autoUpdate = false;                                  // your own bike is not in the way, and the shadows of the main picture are used again
+  renderer.setRenderTarget(mirror.rt); renderer.render(scene, V); renderer.setRenderTarget(null);
+  mine.visible = seen; renderer.shadowMap.autoUpdate = auto;
+
+  const C = mirror.cam; C.left = -vw / 2; C.right = vw / 2; C.top = vh / 2; C.bottom = -vh / 2; C.updateProjectionMatrix();
+  for (const o of [mirror.glass, mirror.body]) { o.scale.setScalar(w); o.position.y = vh / 2 - top - h / 2; }
+  C.far = 10 + w; C.updateProjectionMatrix(); C.position.z = 5 + w * 0.2; mirror.glass.position.z = w * 0.02;
+  mirror.body.visible = full; mirror.body.rotation.x = 0.1;
+  mirror.sky.intensity = 0.25 + hemiLight.intensity * 0.75; mirror.sun.intensity = dirLight.intensity * 0.8; mirror.sun.color.copy(dirLight.color);
+  renderer.autoClear = false; renderer.clearDepth(); renderer.render(mirror.scene, C); renderer.autoClear = clear;
+}
+
 let camDrag = null;
 renderer.domElement.addEventListener('pointerdown', e => {
   if (e.button !== 0 || game.paused || game.quit || viewMode) return;
@@ -8242,7 +8533,7 @@ function stepBossGlide(rider) {
 // its own shade, so the deck never visibly repeats, and on a deck (width > 0, in world units) the riding line is worn pale, dirt collects in
 // patches and moss creeps in from the edges. The geometry's uv is in world units / PLANK_TILE: u along the boards, v across them.
 // Until the photos have loaded (or if the game was opened straight from disk, where browsers refuse them) it is the plain color it always was.
-const PLANK_TILE = 7;
+const PLANK_TILE = 21;                                    // boards about 1.6 wide: any finer and they turn to clutter at speed
 const plankTex = { on: { value: 0 }, map: null, normal: null };
 function makePlankMaterial(color, width = 0, moss = 0) {
   if (!plankTex.map) {
@@ -8329,7 +8620,7 @@ function makePlankMaterial(color, width = 0, moss = 0) {
   const beamMat = makePlankMaterial(0x7d5f40), underMat = makePlankMaterial(0x5e4630), sideMat = makePlankMaterial(0x6f5338);
   const P = (rho, phi, y) => [GT.cx + Math.cos(phi) * rho, y, GT.cz + Math.sin(phi) * rho];
   // trunk: the bark shader, one instance, stands to the foot of the crowns; above that a plain core carries the ramp up through the needles
-  const trunkG = new THREE.CylinderGeometry(0.65 * 0.97, 0.65, 4, 48, 8), bark = makeBarkMaterial(24);
+  const trunkG = new THREE.CylinderGeometry(0.65 * 0.97, 0.65, 4, 48, 8), bark = makeBarkMaterial(8);
   const trunk = new THREE.InstancedMesh(trunkG, bark, 1);
   trunk.setMatrixAt(0, new THREE.Matrix4().compose(new THREE.Vector3(GT.cx, y0 + 2 * (R / 0.65), GT.cz), new THREE.Quaternion(), new THREE.Vector3(R / 0.65, R / 0.65, R / 0.65)));
   add(trunk, false);
@@ -8346,7 +8637,7 @@ function makePlankMaterial(color, width = 0, moss = 0) {
     under.push([P(R, phi, yi - 5), P(out, phi, yo - 5)]); underIn.push([P(R - 55, phi, yi - 5), P(R, phi, yi - 5)]);
     face.push([P(out, phi, yo - 5), P(out, phi, yo)]);
   }
-  band(top, makePlankMaterial(0x9b7a52, GT.Wr, 0.9)); band(topIn, solid(0x4a3a26)); band(under, underMat); band(underIn, underMat); band(face, sideMat, true);
+  band(top, makePlankMaterial(0x9b7a52, GT.Wr, 0.9)); band(topIn, gritty(solid(0x6a543a), { photo: SURF.plank, size: 27, bump: 1.4, mud: 0.4, world: true })); band(under, underMat); band(underIn, underMat); band(face, sideMat, true);
   // A timber along the open edge, a hand high (it is only for the eye: you ride off over it as before), with a gap where an exit road leaves
   const atExit = th => GT.exits.some(e => th >= e.th0 && th <= e.th1 && Math.abs((e.th0 + e.th1) / 2 - th) * out < GT.stripHalf + 2);
   const KERB = 0.28, KW = 1.1;
@@ -8406,13 +8697,13 @@ function makePlankMaterial(color, width = 0, moss = 0) {
     const arcs = []; let from = 0;
     if (!gaps.length) arcs.push([0, TWO]);
     else { for (const g of gaps) { if (g[0] > from) arcs.push([from, g[0]]); from = g[1]; } if (from < TWO) arcs.push([from, TWO]); }
-    const mat = solid(greens[i % greens.length], 0.9);
+    const mat = gritty(solid(greens[i % greens.length], 0.95), { photo: SURF.leaves, size: 34, bump: 2.4, faces: true, world: true });
     for (const [a, b] of arcs) {
       const geo = new THREE.LatheGeometry(prof, Math.max(6, Math.ceil((b - a) / TWO * 72)), Math.PI / 2 - b, b - a);
       const m = new THREE.Mesh(geo, mat); m.position.set(GT.cx, y0, GT.cz); add(m);
     }
   });
-  const tip = new THREE.Mesh(new THREE.ConeGeometry(1.0 * GT.sc, 2.6 * GT.sc, 24), solid(0x2f5d34, 0.9)); tip.position.set(GT.cx, y0 + 11.2 * GT.sc, GT.cz); add(tip);
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(1.0 * GT.sc, 2.6 * GT.sc, 24), gritty(solid(0x2f5d34, 0.95), { photo: SURF.leaves, size: 34, bump: 2.4, faces: true, world: true })); tip.position.set(GT.cx, y0 + 11.2 * GT.sc, GT.cz); add(tip);
   ROAD_OBS.push({ r: R + 1.2, tree: true, x: GT.cx, z: GT.cz, y0: y0 - 3, y1: y0 + 10.9 * GT.sc });          // the trunk and core are solid
 })();
 // ---- Seeing things coming: every AI rider, in every level and mission, looks along several headings ahead and steers onto the
@@ -8610,18 +8901,44 @@ function getAiControls(rider) {
 
 // ---- The Commander shot down while gliding: he falls, crashes in fire and shockwaves, and only then does the mission end ----
 const fxRings = [];                                   // expanding shockwave rings that hug the ground (visual only)
-const fxRingMat = new THREE.MeshBasicMaterial({ color: 0xffb25a, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
-const fxFlashMat = new THREE.MeshBasicMaterial({ color: 0xfff0c0, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+const fxRingMat = new THREE.MeshBasicMaterial({ color: 0xffb25a, vertexColors: true, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+// Across the ring, from the inside out: [distance from the crest in ring widths, brightness]. It is black (adds nothing) at both rims, so it has no hard outline.
+const FX_RING_ROWS = [[-2.4, 0], [-0.9, 0.3], [0, 1], [0.5, 0]];
+// The burst: a glow that always faces the camera, white-hot in the middle and gone at the rim. It is drawn a radius closer to the camera, so the ground doesn't cut it off in a line.
+const fxFlashMat = new THREE.ShaderMaterial({
+  uniforms: { uSize: { value: 1 }, uAlpha: { value: 0.9 } },
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: `
+    uniform float uSize; varying vec2 vP;
+    void main() {
+      vP = position.xy;
+      vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+      mv.xy += position.xy * uSize;
+      gl_Position = projectionMatrix * mv;
+      vec4 near = projectionMatrix * vec4(mv.xy, min(mv.z + uSize, -0.2), 1.0);
+      gl_Position.z = near.z / near.w * gl_Position.w;
+    }`,
+  fragmentShader: `
+    uniform float uAlpha; varying vec2 vP;
+    void main() {
+      float g = max(0.0, 1.0 - length(vP));
+      vec3 col = mix(vec3(1.0, 0.45, 0.12), vec3(1.0, 0.95, 0.8), smoothstep(0.3, 0.9, g));
+      gl_FragColor = vec4(col, uAlpha * g * g);
+    }`,
+});
+const fxFlashGeo = new THREE.PlaneGeometry(2, 2);
 function spawnShockwave(x, z, speed, maxR, width, delay = 0) {
-  const SEG = 72, geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((SEG + 1) * 2 * 3), 3));
-  const idx = []; for (let i = 0; i < SEG; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  const SEG = 96, E = FX_RING_ROWS.length, geo = new THREE.BufferGeometry(), col = new Float32Array((SEG + 1) * E * 3);
+  for (let i = 0; i < col.length; i++) col[i] = FX_RING_ROWS[Math.floor(i / 3) % E][1];
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(col.length), 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const idx = []; for (let i = 0; i < SEG; i++) for (let e = 0; e < E - 1; e++) { const a = i * E + e; idx.push(a, a + 1, a + E, a + 1, a + E + 1, a + E); }
   geo.setIndex(idx);
   const mesh = new THREE.Mesh(geo, fxRingMat.clone()); mesh.frustumCulled = false; mesh.visible = false; scene.add(mesh);
   fxRings.push({ mesh, x, z, r: 0, speed, maxR, width, delay, SEG });
 }
 function spawnFlash(x, y, z) {
-  const m = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), fxFlashMat.clone()); m.position.set(x, y, z); m.frustumCulled = false; scene.add(m);
+  const m = new THREE.Mesh(fxFlashGeo, fxFlashMat.clone()); m.position.set(x, y, z); m.renderOrder = 8; m.frustumCulled = false; scene.add(m);
   fxRings.push({ flash: m, age: 0 });
 }
 function updateCrashFx(dt) {
@@ -8629,20 +8946,20 @@ function updateCrashFx(dt) {
     const f = fxRings[i];
     if (f.flash) {                                                                 // the white-hot burst at the moment of impact
       f.age += dt; const k = f.age / 0.55;
-      if (k >= 1) { scene.remove(f.flash); f.flash.geometry.dispose(); f.flash.material.dispose(); fxRings.splice(i, 1); continue; }
-      f.flash.scale.setScalar(2 + 22 * Math.sqrt(k)); f.flash.material.opacity = 0.9 * (1 - k) * (1 - k);
+      if (k >= 1) { scene.remove(f.flash); f.flash.material.dispose(); fxRings.splice(i, 1); continue; }
+      f.flash.material.uniforms.uSize.value = 4 + 20 * Math.sqrt(k); f.flash.material.uniforms.uAlpha.value = (1 - k) * (1 - k);
       continue;
     }
     if (f.delay > 0) { f.delay -= dt; continue; }
     f.r += f.speed * dt;
     const k = f.r / f.maxR;
     if (k >= 1) { scene.remove(f.mesh); f.mesh.geometry.dispose(); f.mesh.material.dispose(); fxRings.splice(i, 1); continue; }
-    f.mesh.visible = true; f.mesh.material.opacity = 0.85 * (1 - k) * Math.min(1, k * 8 + 0.3);
-    const pos = f.mesh.geometry.attributes.position.array, w = f.width * (0.6 + k);
+    f.mesh.visible = true; f.mesh.material.opacity = 0.45 * (1 - k) * Math.min(1, k * 8 + 0.3);
+    const pos = f.mesh.geometry.attributes.position.array, w = f.width * (0.6 + k), E = FX_RING_ROWS.length;
     for (let j = 0; j <= f.SEG; j++) {
       const a = j / f.SEG * Math.PI * 2, c = Math.cos(a), sn = Math.sin(a);
-      for (let e = 0; e < 2; e++) {
-        const r = f.r + e * w, x = f.x + c * r, z = f.z + sn * r, o = (j * 2 + e) * 3;
+      for (let e = 0; e < E; e++) {
+        const r = Math.max(0, f.r + FX_RING_ROWS[e][0] * w), x = f.x + c * r, z = f.z + sn * r, o = (j * E + e) * 3;
         pos[o] = x; pos[o + 1] = getTerrainHeight(x, z) + 0.7; pos[o + 2] = z;
       }
     }
@@ -8826,6 +9143,7 @@ function spawnBullet(rider, gi, lag = 0, rear = false) {
   const a = (hashUnit(id * 1.37) - 0.5) * 2 * sp, b = (hashUnit(id * 2.91 + 5) - 0.5) * 2 * sp;
   if (rider.aimDir) _gunV.set(rider.aimDir.x + a, rider.aimDir.y + b, rider.aimDir.z).normalize();      // enemy riders aim at where you will be
   else if (rider.lockDir && gi !== 2 && !rear) _gunV.set(rider.lockDir.x + a, rider.lockDir.y + b, rider.lockDir.z).normalize();   // a locked target near the sights: the guns converge on it
+  else if (rider.rearLock && (gi === 2 || rear)) _gunV.set(rider.rearLock.x + a, rider.rearLock.y + b, rider.rearLock.z).normalize();   // and the same for the rear gun with a target behind you
   else _gunV.set(a, b, gi === 2 || rear ? -1 : 1).normalize().applyEuler(_gunEuler);
   const k = bulletWorldScale;
   let cal = rider.gunCal[gi] || CALIBERS.w762;
@@ -8896,7 +9214,7 @@ function stepRearGun(rider, trigger) {
   }
 }
 
-// ---- Melee: Q punches to your left, E to your right ---------------------------------------------------
+// ---- Melee: Q punches to your left, E to your right, RB on a controller to the side somebody is on ---------------------------------------------------
 const MELEE = { duration: 0.34, cooldown: 0.113, hitAt: 0.45, reach: 3.2, along: 2.4, damage: 1 };
 function playPunch(hit) {
   if (!audio.ctx || audio.muted || audio.ctx.state !== 'running') return;
@@ -8960,6 +9278,15 @@ function stepAiMelee(rider) {
   ps.vel.x += dx / d * 3; ps.vel.z += dz / d * 3;            // slightly knocked back
   damageRider(player, rider, MELEE.damage, ps.pos.x, ps.pos.y + 1.2, ps.pos.z);
   playThud(ps.pos.x, ps.pos.y, ps.pos.z);
+}
+// Which side to punch when one button does both: where the nearest enemy is, or with nobody close, the other side than last time. 1 = left, -1 = right
+function punchSide(rider) {
+  const s = rider.state, sinY = Math.sin(s.yaw), cosY = Math.cos(s.yaw); let best = 14, side = 0;
+  for (const r of aiRiders) {
+    if (r.ai.ally || !r.state || r.state.crashed || r.health <= 0) continue;
+    const dx = r.state.pos.x - s.pos.x, dz = r.state.pos.z - s.pos.z, d = Math.hypot(dx, dz); if (d < best) { best = d; side = dx * cosY - dz * sinY > 0 ? 1 : -1; }
+  }
+  return side || -(rider.melee.side || -1);
 }
 function meleeHit(rider, side) {
   const s = rider.state, sinY = Math.sin(s.yaw), cosY = Math.cos(s.yaw);
@@ -9210,33 +9537,34 @@ function updateShaftBuffers() {
 
 // ---- Visuals: dirt puffs and sparks (cosmetic only) ----------------------------------------------
 const MAX_PUFFS = 1000;
-const puffs = { alpha: new Float32Array(1000).fill(1), buoy: new Float32Array(1000), n: 0, pos: new Float32Array(MAX_PUFFS * 3), vel: new Float32Array(MAX_PUFFS * 3), life: new Float32Array(MAX_PUFFS), maxLife: new Float32Array(MAX_PUFFS), size: new Float32Array(MAX_PUFFS), grow: new Float32Array(MAX_PUFFS), col: new Float32Array(MAX_PUFFS * 3), next: 0 };
+const puffs = { alpha: new Float32Array(1000).fill(1), buoy: new Float32Array(1000), glow: new Float32Array(1000) /* how much light it adds */, cool: new Uint8Array(1000) /* 1 = fire that cools, 2 = smoke that thickens first */, n: 0, pos: new Float32Array(MAX_PUFFS * 3), vel: new Float32Array(MAX_PUFFS * 3), life: new Float32Array(MAX_PUFFS), maxLife: new Float32Array(MAX_PUFFS), size: new Float32Array(MAX_PUFFS), grow: new Float32Array(MAX_PUFFS), col: new Float32Array(MAX_PUFFS * 3), next: 0 };
 const puffGeo = new THREE.BufferGeometry();
 const puffPosAttr = new THREE.BufferAttribute(new Float32Array(MAX_PUFFS * 3), 3); puffPosAttr.setUsage(THREE.DynamicDrawUsage);
 const puffColAttr = new THREE.BufferAttribute(new Float32Array(MAX_PUFFS * 4), 4); puffColAttr.setUsage(THREE.DynamicDrawUsage);
-const puffSizeAttr = new THREE.BufferAttribute(new Float32Array(MAX_PUFFS), 1); puffSizeAttr.setUsage(THREE.DynamicDrawUsage);
+const puffSizeAttr = new THREE.BufferAttribute(new Float32Array(MAX_PUFFS * 2), 2); puffSizeAttr.setUsage(THREE.DynamicDrawUsage);
 puffGeo.setAttribute('position', puffPosAttr);
 puffGeo.setAttribute('pcol', puffColAttr);
 puffGeo.setAttribute('psize', puffSizeAttr);
 puffGeo.setDrawRange(0, 0);
 const puffMat = new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false,
+  transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,   // smoke covers what is behind it, fire adds light to it (psize.y = how much)
   uniforms: { uPx: { value: 600 } },
   vertexShader: `
-    attribute vec4 pcol; attribute float psize; uniform float uPx;
-    varying vec4 vCol;
+    attribute vec4 pcol; attribute vec2 psize; uniform float uPx;
+    varying vec4 vCol; varying float vGlow;
     void main() {
       vec4 mv = modelViewMatrix * vec4(position, 1.0);
-      vCol = pcol;
-      gl_PointSize = max(2.0, psize * uPx / max(0.1, -mv.z));
+      vCol = pcol; vGlow = psize.y;
+      gl_PointSize = max(2.0, psize.x * uPx / max(0.1, -mv.z));
       gl_Position = projectionMatrix * mv;
     }`,
   fragmentShader: `
-    varying vec4 vCol;
+    varying vec4 vCol; varying float vGlow;
     void main() {
       float d = length(gl_PointCoord - 0.5) * 2.0;
       if (d > 1.0) discard;
-      gl_FragColor = vec4(vCol.rgb, vCol.a * (1.0 - d * d));
+      float a = min(1.0, vCol.a * (1.0 - d * d) * (1.25 - d * d));   // soft all the way to the rim
+      gl_FragColor = vec4(vCol.rgb * a, a * (1.0 - vGlow));
     }`,
 });
 const puffPoints = new THREE.Points(puffGeo, puffMat);
@@ -9244,7 +9572,7 @@ puffPoints.frustumCulled = false;
 puffPoints.renderOrder = 7;
 scene.add(puffPoints);
 
-// kinds: 'dirt' (a few inches across), 'spark' (bullet strikes a bike), 'blast' (bike destroyed)
+// kinds: 'dirt' (a few inches across), 'spark' (bullet strikes a bike), 'blast' (bike destroyed), 'fireball' and 'plume' (the rolling fire and the smoke of a big explosion)
 function spawnPuffs(x, y, z, count, kind) {
   for (let k = 0; k < count; k++) {
     const i = puffs.next; puffs.next = (puffs.next + 1) % MAX_PUFFS; puffs.n = Math.min(MAX_PUFFS, puffs.n + 1);
@@ -9260,6 +9588,10 @@ function spawnPuffs(x, y, z, count, kind) {
       c = [0.02, 0.02, 0.02]; up = 1.0 + r3 * 0.8; spread = 1.6; life = 1.8 + r3 * 1.0; size = 1.5; grow = 4.5;
     } else if (kind === 'flame') {
       c = [1.0, 0.4 + r3 * 0.4, 0.08]; up = 0.6 + r3; spread = 1.4; life = 0.2 + r3 * 0.25; size = 1.3; grow = 1.2;
+    } else if (kind === 'plume') {            // what is left of a big explosion: a loose, dirty cloud that thickens as the fire goes out
+      const g = 0.05 + Math.random() * 0.1; c = [g * 1.1, g, g * 0.92]; up = 1.5 + r3 * 6; spread = 17; life = 1.5 + Math.random() * 1.6; size = 1.6 + Math.random() * 1.2; grow = 2.4;
+    } else if (kind === 'fireball') {         // starts yellow, cools to a deep red while it rises (see updatePuffs)
+      c = [1.0, 0.34 + r3 * 0.4, 0.05 + r3 * 0.12]; up = 1 + r3 * 9; spread = 26; life = 0.4 + Math.random() * 0.75; size = 1.5 + Math.random() * 1.4; grow = 2.2;
     } else if (kind === 'spark') {
       c = [1.0, 0.7 + r3 * 0.2, 0.25];
       up = 1.5 + r3 * 2.5; spread = 4; life = 0.25 + r3 * 0.2; size = 0.12; grow = 0;
@@ -9270,7 +9602,8 @@ function spawnPuffs(x, y, z, count, kind) {
     puffs.pos[i * 3] = x; puffs.pos[i * 3 + 1] = y; puffs.pos[i * 3 + 2] = z;
     puffs.vel[i * 3] = r1 * spread; puffs.vel[i * 3 + 1] = up; puffs.vel[i * 3 + 2] = r2 * spread;
     puffs.life[i] = puffs.maxLife[i] = life; puffs.size[i] = size; puffs.grow[i] = grow;
-    puffs.alpha[i] = kind === 'smoke' ? 0.38 : kind === 'bsmoke' ? 0.8 : 1; puffs.buoy[i] = kind === 'smoke' || kind === 'bsmoke' ? 6.0 : kind === 'flame' ? 3.0 : 0;     // smoke is weightless
+    puffs.alpha[i] = kind === 'smoke' ? 0.38 : kind === 'bsmoke' ? 0.8 : kind === 'plume' ? 0.6 : 1; puffs.buoy[i] = kind === 'smoke' || kind === 'bsmoke' ? 6.0 : kind === 'flame' ? 3.0 : kind === 'fireball' || kind === 'plume' ? 7.0 : 0;     // smoke is weightless
+    puffs.glow[i] = kind === 'flame' || kind === 'spark' ? 0.4 : kind === 'fireball' ? 0.2 : 0; puffs.cool[i] = kind === 'fireball' ? 1 : kind === 'plume' ? 2 : 0;
     puffs.col[i * 3] = c[0]; puffs.col[i * 3 + 1] = c[1]; puffs.col[i * 3 + 2] = c[2];
   }
 }
@@ -9287,8 +9620,9 @@ function updatePuffs(dt) {
     puffs.pos[i * 3] += puffs.vel[i * 3] * dt; puffs.pos[i * 3 + 1] += puffs.vel[i * 3 + 1] * dt; puffs.pos[i * 3 + 2] += puffs.vel[i * 3 + 2] * dt;
     puffPosAttr.array[n * 3] = puffs.pos[i * 3]; puffPosAttr.array[n * 3 + 1] = puffs.pos[i * 3 + 1]; puffPosAttr.array[n * 3 + 2] = puffs.pos[i * 3 + 2];
     puffColAttr.array[n * 4] = puffs.col[i * 3]; puffColAttr.array[n * 4 + 1] = puffs.col[i * 3 + 1]; puffColAttr.array[n * 4 + 2] = puffs.col[i * 3 + 2];
-    puffColAttr.array[n * 4 + 3] = 0.8 * puffs.alpha[i] * (1 - k);
-    puffSizeAttr.array[n] = puffs.size[i] * (1 + puffs.grow[i] * k);
+    if (puffs.cool[i] === 1) { puffColAttr.array[n * 4] *= 1 - 0.55 * k; puffColAttr.array[n * 4 + 1] *= 1.15 - 1.05 * k; puffColAttr.array[n * 4 + 2] *= Math.max(0, 1.6 - 3 * k); }   // the fireball cools
+    puffColAttr.array[n * 4 + 3] = 0.8 * puffs.alpha[i] * (1 - k) * (puffs.cool[i] === 2 ? Math.min(1, k * 5) : 1);
+    puffSizeAttr.array[n * 2 + 1] = puffs.glow[i]; puffSizeAttr.array[n * 2] = puffs.size[i] * (1 + puffs.grow[i] * k);
     n++;
   }
   puffGeo.setDrawRange(0, n);
@@ -9609,7 +9943,9 @@ const missionsUnlocked = () => Math.min(profile.progress + 1, MISSIONS.filter(m 
 function buildStandingRider() {
   const g = new THREE.Group();
   const mat = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.75 });
-  const jersey = mat(0x1d3a7a), pants = mat(0x1d3557), boot = mat(0x1b1b1b), glove = mat(0x1b1b1b), helmet = new THREE.MeshStandardMaterial({ color: 0x86ccff, roughness: 0.25 });
+  const worn = (m, photo, size, o) => gritty(m, Object.assign({ photo: SURF[photo], size, seed: 7, low: { value: 0.2 } }, o)), cloth = { wear: 0.9, bump: 1.2, mud: 0.62 };
+  const jersey = worn(mat(0x1d3a7a), 'denim', 0.42, cloth), pants = worn(mat(0x1d3557), 'denim', 0.36, cloth), boot = worn(mat(0x2b2622), 'mud', 0.6, { mud: 0.7 }), glove = worn(mat(0x1b1b1b), 'denim', 0.3, { mud: 0.6 });
+  const helmet = worn(new THREE.MeshStandardMaterial({ color: 0x86ccff, roughness: 0.25 }), 'paint', 0.7, { wear: 0.25, bump: 0.25, flake: 0.45, mud: 0.45 });
   const add = (geo, m, x, y, z, rx = 0, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, 0, rz); o.castShadow = true; g.add(o); return o; };
   [-1, 1].forEach(sd => {
     add(new THREE.BoxGeometry(0.22, 0.3, 0.4), boot, sd * 0.16, 0.15, 0.05);                       // boots
@@ -10013,7 +10349,7 @@ function frameBody(frameTime, realSeconds, now, draw) {
   if (clockEl.textContent !== clockStr) { clockEl.textContent = clockStr; if (game.page === 'settings') syncTimeControls(); }
   updateCrosshair();
   updateTouchControls();
-  if (draw) { if (game.workshop) renderWorkshop(now); else renderMainScene(); }
+  if (draw) { if (game.workshop) renderWorkshop(now); else { renderMainScene(); drawMirror(now); } }
 }
 
 

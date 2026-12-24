@@ -46,6 +46,7 @@ for (const verb of ['Press', 'Hold']) {
 }
 for (const [a, b] of [['Q', 'E'], ['LB', 'RB']]) key(`You can melee with ${a} and ${b} buttons`, `You can melee with ${a === 'Q' ? 'the Q and E buttons' : 'the left and right bumpers'}.`);
 key('You can melee with * and * buttons', 'You can melee with your left and right punch buttons.');
+key('You can melee with the RB button', 'You can melee with the right bumper.'); key('You can melee with the * button', 'You can melee with your punch button.');
 const turbine = k => `Turbine's on. That's the ${k} button. Don't hold it past the red. The tape is structural.`;
 add('fuse', turbine('Shift'), turbine('shift')); add('fuse', turbine('*'), turbine('jet'));
 
