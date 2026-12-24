@@ -1,4 +1,4 @@
-// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.6.3.js | Version 4.6.3 | Built 2026-12-24 08:58 EST (America/New_York) | Author: James Bjarne Kilgus
+// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.6.4.js | Version 4.6.4 | Built 2026-12-24 09:01 EST (America/New_York) | Author: James Bjarne Kilgus
 /* ============================================================================
    3D DIRTBIKE HILLS
 
@@ -88,7 +88,7 @@ const MANUAL_SHIFT_COOLDOWN = 45;  // physics steps
 const CAMP = { obstacles: [], obsVersion: 0 };
 const BOT = { on: false, controls: null, god: false, auto: null, log: [] };
 function botEvent(type, msg) { if (!BOT.on) return; BOT.log.push({ t: Math.round(simTime * 100) / 100, type, msg }); if (BOT.log.length > 3000) BOT.log.shift(); }   // the bot's event log (does nothing in normal play)   // the test interface, see the BOT INTERFACE section near the end
-const GAME_VERSION = '4.6.3';        // shown on the title screen (see the version rule at the top of this file)
+const GAME_VERSION = '4.6.4';        // shown on the title screen (see the version rule at the top of this file)
 const GRAVITY = 0.34;
 const BIKE_MASS = 2.5;             // heavier = engine/brake/drag forces change speed more slowly (more momentum feel)
 const DRIVE_FORCE = 0.22;          // wheel push per step in top gear at peak torque (shorter gears multiply it)
@@ -1967,6 +1967,7 @@ float htAt(vec2 wp) {
 }
 float hillShadow(vec3 p) {
   if (uHillAmt < 0.001) return 1.0;
+  p.y = max(p.y, htAt(p.xz));       // where two detail rings meet, a sliver of the coarse one dips under the ground: shade it like the surface, or it shows as a dark line across the land
   float res = 1.0, t = 10.0, hw = uHt.w * uHt.z * 0.5;
   vec2 mid = uHt.xy + hw;
   for (int k = 0; k < 24; k++) {
@@ -8759,7 +8760,7 @@ function updateCrashFx(dt) {
     if (f.flash) {                                                                 // the white-hot burst at the moment of impact
       f.age += dt; const k = f.age / 0.55;
       if (k >= 1) { scene.remove(f.flash); f.flash.material.dispose(); fxRings.splice(i, 1); continue; }
-      f.flash.material.uniforms.uSize.value = 4 + 26 * Math.sqrt(k); f.flash.material.uniforms.uAlpha.value = (1 - k) * (1 - k);
+      f.flash.material.uniforms.uSize.value = 4 + 20 * Math.sqrt(k); f.flash.material.uniforms.uAlpha.value = (1 - k) * (1 - k);
       continue;
     }
     if (f.delay > 0) { f.delay -= dt; continue; }
@@ -9349,7 +9350,7 @@ function updateShaftBuffers() {
 
 // ---- Visuals: dirt puffs and sparks (cosmetic only) ----------------------------------------------
 const MAX_PUFFS = 1000;
-const puffs = { alpha: new Float32Array(1000).fill(1), buoy: new Float32Array(1000), glow: new Float32Array(1000), n: 0, pos: new Float32Array(MAX_PUFFS * 3), vel: new Float32Array(MAX_PUFFS * 3), life: new Float32Array(MAX_PUFFS), maxLife: new Float32Array(MAX_PUFFS), size: new Float32Array(MAX_PUFFS), grow: new Float32Array(MAX_PUFFS), col: new Float32Array(MAX_PUFFS * 3), next: 0 };
+const puffs = { alpha: new Float32Array(1000).fill(1), buoy: new Float32Array(1000), glow: new Float32Array(1000) /* how much light it adds */, cool: new Uint8Array(1000) /* 1 = fire that cools, 2 = smoke that thickens first */, n: 0, pos: new Float32Array(MAX_PUFFS * 3), vel: new Float32Array(MAX_PUFFS * 3), life: new Float32Array(MAX_PUFFS), maxLife: new Float32Array(MAX_PUFFS), size: new Float32Array(MAX_PUFFS), grow: new Float32Array(MAX_PUFFS), col: new Float32Array(MAX_PUFFS * 3), next: 0 };
 const puffGeo = new THREE.BufferGeometry();
 const puffPosAttr = new THREE.BufferAttribute(new Float32Array(MAX_PUFFS * 3), 3); puffPosAttr.setUsage(THREE.DynamicDrawUsage);
 const puffColAttr = new THREE.BufferAttribute(new Float32Array(MAX_PUFFS * 4), 4); puffColAttr.setUsage(THREE.DynamicDrawUsage);
@@ -9384,7 +9385,7 @@ puffPoints.frustumCulled = false;
 puffPoints.renderOrder = 7;
 scene.add(puffPoints);
 
-// kinds: 'dirt' (a few inches across), 'spark' (bullet strikes a bike), 'blast' (bike destroyed), 'fireball' (the rolling fire of a big explosion)
+// kinds: 'dirt' (a few inches across), 'spark' (bullet strikes a bike), 'blast' (bike destroyed), 'fireball' and 'plume' (the rolling fire and the smoke of a big explosion)
 function spawnPuffs(x, y, z, count, kind) {
   for (let k = 0; k < count; k++) {
     const i = puffs.next; puffs.next = (puffs.next + 1) % MAX_PUFFS; puffs.n = Math.min(MAX_PUFFS, puffs.n + 1);
@@ -9400,8 +9401,10 @@ function spawnPuffs(x, y, z, count, kind) {
       c = [0.02, 0.02, 0.02]; up = 1.0 + r3 * 0.8; spread = 1.6; life = 1.8 + r3 * 1.0; size = 1.5; grow = 4.5;
     } else if (kind === 'flame') {
       c = [1.0, 0.4 + r3 * 0.4, 0.08]; up = 0.6 + r3; spread = 1.4; life = 0.2 + r3 * 0.25; size = 1.3; grow = 1.2;
-    } else if (kind === 'fireball') {         // starts white-hot, cools to red while it rises (see updatePuffs)
-      c = [1.0, 0.5 + r3 * 0.3, 0.12]; up = 1 + r3 * 9; spread = 24; life = 0.45 + r3 * 0.6; size = 2.6; grow = 2.2;
+    } else if (kind === 'plume') {            // what is left of a big explosion: a loose, dirty cloud that thickens as the fire goes out
+      const g = 0.05 + Math.random() * 0.1; c = [g * 1.1, g, g * 0.92]; up = 1.5 + r3 * 6; spread = 17; life = 1.5 + Math.random() * 1.6; size = 1.6 + Math.random() * 1.2; grow = 2.4;
+    } else if (kind === 'fireball') {         // starts yellow, cools to a deep red while it rises (see updatePuffs)
+      c = [1.0, 0.34 + r3 * 0.4, 0.05 + r3 * 0.12]; up = 1 + r3 * 9; spread = 26; life = 0.4 + Math.random() * 0.75; size = 1.5 + Math.random() * 1.4; grow = 2.2;
     } else if (kind === 'spark') {
       c = [1.0, 0.7 + r3 * 0.2, 0.25];
       up = 1.5 + r3 * 2.5; spread = 4; life = 0.25 + r3 * 0.2; size = 0.12; grow = 0;
@@ -9412,8 +9415,8 @@ function spawnPuffs(x, y, z, count, kind) {
     puffs.pos[i * 3] = x; puffs.pos[i * 3 + 1] = y; puffs.pos[i * 3 + 2] = z;
     puffs.vel[i * 3] = r1 * spread; puffs.vel[i * 3 + 1] = up; puffs.vel[i * 3 + 2] = r2 * spread;
     puffs.life[i] = puffs.maxLife[i] = life; puffs.size[i] = size; puffs.grow[i] = grow;
-    puffs.alpha[i] = kind === 'smoke' ? 0.38 : kind === 'bsmoke' ? 0.8 : 1; puffs.buoy[i] = kind === 'smoke' || kind === 'bsmoke' ? 6.0 : kind === 'flame' ? 3.0 : kind === 'fireball' ? 7.0 : 0;     // smoke is weightless
-    puffs.glow[i] = kind === 'flame' || kind === 'spark' ? 0.4 : kind === 'fireball' ? 0.55 : 0;
+    puffs.alpha[i] = kind === 'smoke' ? 0.38 : kind === 'bsmoke' ? 0.8 : kind === 'plume' ? 0.6 : 1; puffs.buoy[i] = kind === 'smoke' || kind === 'bsmoke' ? 6.0 : kind === 'flame' ? 3.0 : kind === 'fireball' || kind === 'plume' ? 7.0 : 0;     // smoke is weightless
+    puffs.glow[i] = kind === 'flame' || kind === 'spark' ? 0.4 : kind === 'fireball' ? 0.2 : 0; puffs.cool[i] = kind === 'fireball' ? 1 : kind === 'plume' ? 2 : 0;
     puffs.col[i * 3] = c[0]; puffs.col[i * 3 + 1] = c[1]; puffs.col[i * 3 + 2] = c[2];
   }
 }
@@ -9430,8 +9433,8 @@ function updatePuffs(dt) {
     puffs.pos[i * 3] += puffs.vel[i * 3] * dt; puffs.pos[i * 3 + 1] += puffs.vel[i * 3 + 1] * dt; puffs.pos[i * 3 + 2] += puffs.vel[i * 3 + 2] * dt;
     puffPosAttr.array[n * 3] = puffs.pos[i * 3]; puffPosAttr.array[n * 3 + 1] = puffs.pos[i * 3 + 1]; puffPosAttr.array[n * 3 + 2] = puffs.pos[i * 3 + 2];
     puffColAttr.array[n * 4] = puffs.col[i * 3]; puffColAttr.array[n * 4 + 1] = puffs.col[i * 3 + 1]; puffColAttr.array[n * 4 + 2] = puffs.col[i * 3 + 2];
-    if (puffs.glow[i] > 0.5) { puffColAttr.array[n * 4 + 1] *= 1.05 - 0.85 * k; puffColAttr.array[n * 4 + 2] *= Math.max(0, 1.6 - 3 * k); }   // the fireball cools
-    puffColAttr.array[n * 4 + 3] = 0.8 * puffs.alpha[i] * (1 - k);
+    if (puffs.cool[i] === 1) { puffColAttr.array[n * 4] *= 1 - 0.55 * k; puffColAttr.array[n * 4 + 1] *= 1.15 - 1.05 * k; puffColAttr.array[n * 4 + 2] *= Math.max(0, 1.6 - 3 * k); }   // the fireball cools
+    puffColAttr.array[n * 4 + 3] = 0.8 * puffs.alpha[i] * (1 - k) * (puffs.cool[i] === 2 ? Math.min(1, k * 5) : 1);
     puffSizeAttr.array[n * 2 + 1] = puffs.glow[i]; puffSizeAttr.array[n * 2] = puffs.size[i] * (1 + puffs.grow[i] * k);
     n++;
   }

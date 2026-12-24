@@ -131,7 +131,7 @@
   CAMP.shake = (x, y, z, size) => { const d = camera.position.distanceTo(_t.set(x, y, z)); shake.a = Math.min(1.6, shake.a + size * Math.max(0, 1 - d / 420)); };
   const _t = V3(0, 0, 0);
   CAMP.boom = (x, y, z, size = 1, by = null, dmg = 0) => {             // size 1 = a fuel drum, 3 = a tanker
-    const n = GFX_PHONE ? 0.5 : 1; spawnPuffs(x, y + 2.5, z, Math.round(22 * size * n), 'bsmoke'); spawnPuffs(x, y, z, Math.round(26 * n), 'dirt'); spawnPuffs(x, y + 1, z, Math.round(50 * size * n), 'blast'); spawnPuffs(x, y + 1.5, z, Math.round(50 * size * n), 'fireball');   // smoke first: later puffs are drawn over earlier ones
+    const n = GFX_PHONE ? 0.5 : 1; spawnPuffs(x, y + 2, z, Math.round(26 * size * n), 'plume'); spawnPuffs(x, y, z, Math.round(26 * n), 'dirt'); spawnPuffs(x, y + 1, z, Math.round(40 * size * n), 'blast'); spawnPuffs(x, y + 1.5, z, Math.round(46 * size * n), 'fireball');   // smoke first: later puffs are drawn over earlier ones
     spawnPuffs(x, y + 1, z, 24, 'spark');
     spawnFlash(x, y + 2, z); spawnShockwave(x, z, 46 + 12 * size, 34 + 40 * size, 2.5 + size); if (size > 2) spawnShockwave(x, z, 40, 120, 4, 0.2);
     playWreckBoom(x, y, z); if (size > 1.5) setTimeout(() => playWreckBoom(x, y, z), 180); CAMP.shake(x, y, z, 0.35 * size + 0.2);
