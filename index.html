@@ -1,4 +1,4 @@
-<!-- MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.6.5.html | Version 4.6.5 | Built 2026-12-24 09:16 EST (America/New_York) | Author: James Bjarne Kilgus | needs Dirtbike3D_v4.6.5.js, plus the music and sound folders, next to it -->
+<!-- MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.6.7.html | Version 4.6.7 | Built 2026-12-24 09:48 EST (America/New_York) | Author: James Bjarne Kilgus | needs Dirtbike3D_v4.6.7.js, plus the music and sound folders, next to it -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -501,8 +501,8 @@
     }
   </style>
   <!-- The story campaign, the title screen and the garage wear the 1970s look in this file -->
-  <link rel="stylesheet" href="campaign/campaign.css?v=4.6.5">
-  <link rel="stylesheet" href="diagnostics/diagnostics.css?v=4.6.5">
+  <link rel="stylesheet" href="campaign/campaign.css?v=4.6.7">
+  <link rel="stylesheet" href="diagnostics/diagnostics.css?v=4.6.7">
 
   <!-- Three.js r128 exposes a global THREE used by Dirtbike3D.js -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -652,9 +652,9 @@
       <div class="ms-bike"><button class="ms-arrow" disabled title="Locked">&#9664;</button><canvas id="ms-thumb" width="336" height="168"></canvas><button class="ms-arrow" id="ms-next" disabled title="Locked">&#9654;</button></div>
       <div class="ms-name">80cc 4-Stroke</div>
       <h3>GUNS</h3>
-      <div class="ms-row" id="ms-gun1-row"><label class="ms-glab"><input type="checkbox" id="ms-gun1" checked> <span id="ms-gun1-text">Gun 1 &mdash; 9mm Semi-Auto</span></label><select class="ms-wsel" id="ms-w1" hidden><option value="mg">Machine gun</option><option value="rocket">Rockets</option></select></div>
-      <div class="ms-row locked" id="ms-gun2-row"><label class="ms-glab"><input type="checkbox" id="ms-gun2" disabled> <span id="ms-gun2-text">Gun 2 &mdash; Forward (locked)</span></label><select class="ms-wsel" id="ms-w2" hidden><option value="mg">Machine gun</option><option value="rocket">Rockets</option></select></div>
-      <div class="ms-row locked" id="ms-gun3-row"><label class="ms-glab"><input type="checkbox" id="ms-gun3" disabled> <span id="ms-gun3-text">Gun 3 &mdash; Rear (locked)</span></label><select class="ms-wsel" id="ms-w3" hidden><option value="mg">Machine gun</option><option value="rocket">Rockets</option></select></div>
+      <div class="ms-row" id="ms-gun1-row"><label class="ms-glab"><input type="checkbox" id="ms-gun1" checked> <span id="ms-gun1-text">Gun 1 &mdash; 9mm Semi-Auto</span></label><select class="ms-wsel" id="ms-w1" hidden><option value="mg">Machine gun</option><option value="rocket">Fire and Forget</option></select></div>
+      <div class="ms-row locked" id="ms-gun2-row"><label class="ms-glab"><input type="checkbox" id="ms-gun2" disabled> <span id="ms-gun2-text">Gun 2 &mdash; Forward (locked)</span></label><select class="ms-wsel" id="ms-w2" hidden><option value="mg">Machine gun</option><option value="rocket">Fire and Forget</option></select></div>
+      <div class="ms-row locked" id="ms-gun3-row"><label class="ms-glab"><input type="checkbox" id="ms-gun3" disabled> <span id="ms-gun3-text">Gun 3 &mdash; Rear (locked)</span></label><select class="ms-wsel" id="ms-w3" hidden><option value="mg">Machine gun</option><option value="rocket">Fire and Forget</option></select></div>
       <label class="ms-row locked" id="ms-glider-row"><input type="checkbox" id="ms-glider" disabled> <span id="ms-glider-text">Hang glider &mdash; Space (locked)</span></label>
       <h3>JACKET COLOR</h3>
       <div class="ms-swatches" id="ms-swatches"></div>
@@ -754,9 +754,9 @@
       </div>
       <div class="opt-group">
         <div class="opt-title">Machine guns</div>
-        <label class="check-row"><input type="checkbox" id="bs-gun1" checked> Gun 1 (left) <select id="bs-cal1"><option value="w762">7.62x39 Full-Auto</option><option value="mm9">9mm Full-Auto</option><option value="pistol">9mm Semi-Auto</option><option value="rocket">Rockets (dumb-fire)</option></select></label>
-        <label class="check-row"><input type="checkbox" id="bs-gun2"> Gun 2 (right) <select id="bs-cal2"><option value="w762">7.62x39 Full-Auto</option><option value="mm9">9mm Full-Auto</option><option value="pistol">9mm Semi-Auto</option><option value="rocket">Rockets (dumb-fire)</option></select></label>
-        <label class="check-row"><input type="checkbox" id="bs-gun3"> Gun 3 (rear, hold look-behind to fire) <select id="bs-cal3"><option value="w762">7.62x39 Full-Auto</option><option value="mm9">9mm Full-Auto</option><option value="pistol">9mm Semi-Auto</option><option value="rocket">Rockets (dumb-fire)</option></select></label>
+        <label class="check-row"><input type="checkbox" id="bs-gun1" checked> Gun 1 (left) <select id="bs-cal1"><option value="w762">7.62x39 Full-Auto</option><option value="mm9">9mm Full-Auto</option><option value="pistol">9mm Semi-Auto</option><option value="rocket">Fire and Forget (rockets)</option></select></label>
+        <label class="check-row"><input type="checkbox" id="bs-gun2"> Gun 2 (right) <select id="bs-cal2"><option value="w762">7.62x39 Full-Auto</option><option value="mm9">9mm Full-Auto</option><option value="pistol">9mm Semi-Auto</option><option value="rocket">Fire and Forget (rockets)</option></select></label>
+        <label class="check-row"><input type="checkbox" id="bs-gun3"> Gun 3 (rear, hold look-behind to fire) <select id="bs-cal3"><option value="w762">7.62x39 Full-Auto</option><option value="mm9">9mm Full-Auto</option><option value="pistol">9mm Semi-Auto</option><option value="rocket">Fire and Forget (rockets)</option></select></label>
         <label class="check-row"><input type="checkbox" id="bs-gunlink" checked> Link guns (fire together)</label>
       </div>
       <p>The same sliders as the Bike Setup panel. Power above 200% beyond what the tyres can hold makes the rear wheel spin.</p>
@@ -945,7 +945,7 @@
       </div>
     </div>
     <button id="title-full" title="Fullscreen">&#x26F6; FULLSCREEN</button>
-    <div id="title-foot"><span>&copy; MOTO HUNTER</span><span id="title-hint">PRESS ANY KEY</span><span><b id="title-version">v4.6.5</b> &bull; 1 PLAYER</span></div>
+    <div id="title-foot"><span>&copy; MOTO HUNTER</span><span id="title-hint">PRESS ANY KEY</span><span><b id="title-version">v4.6.7</b> &bull; 1 PLAYER</span></div>
   </div>
 
   <!-- Level select: 4 tiles per page -->
@@ -990,21 +990,21 @@
     <div id="t-throttle"><span class="t-lab t-lab-gas">GAS</span><span class="t-lab t-lab-brake">BRAKE</span><div id="t-thr-line"></div><div id="t-thr-fill"></div><div id="t-thr-knob"></div></div>
   </div>
   <div id="t-rotate"><div>&#x21BB;</div>Turn your phone sideways to ride</div>
-  <script src="sound/voice/lines.js?v=4.6.5" defer></script>  <!-- the list of recorded radio lines -->
+  <script src="sound/voice/lines.js?v=4.6.7" defer></script>  <!-- the list of recorded radio lines -->
 
-  <script src="diagnostics/blackbox.js?v=4.6.5" defer></script>
-  <script src="Dirtbike3D_v4.6.5.js" defer></script>
-  <script src="campaign/kit.js?v=4.6.5" defer></script>
-  <script src="campaign/engine.js?v=4.6.5" defer></script>
-  <script src="campaign/props.js?v=4.6.5" defer></script>
-  <script src="campaign/maps.js?v=4.6.5" defer></script>
-  <script src="campaign/missions.js?v=4.6.5" defer></script>
-  <script src="campaign/ui.js?v=4.6.5" defer></script>
-  <script src="weapons/tires.js?v=4.6.5" defer></script>
-  <script src="weapons/rockets.js?v=4.6.5" defer></script>
-  <script src="diagnostics/diagnostics.js?v=4.6.5" defer></script>
-  <script src="diagnostics/checkup.js?v=4.6.5" defer></script>
-  <script src="diagnostics/capture.js?v=4.6.5" defer></script>
-  <script src="diagnostics/playlog.js?v=4.6.5" defer></script>
+  <script src="diagnostics/blackbox.js?v=4.6.7" defer></script>
+  <script src="Dirtbike3D_v4.6.7.js" defer></script>
+  <script src="campaign/kit.js?v=4.6.7" defer></script>
+  <script src="campaign/engine.js?v=4.6.7" defer></script>
+  <script src="campaign/props.js?v=4.6.7" defer></script>
+  <script src="campaign/maps.js?v=4.6.7" defer></script>
+  <script src="campaign/missions.js?v=4.6.7" defer></script>
+  <script src="campaign/ui.js?v=4.6.7" defer></script>
+  <script src="weapons/tires.js?v=4.6.7" defer></script>
+  <script src="weapons/rockets.js?v=4.6.7" defer></script>
+  <script src="diagnostics/diagnostics.js?v=4.6.7" defer></script>
+  <script src="diagnostics/checkup.js?v=4.6.7" defer></script>
+  <script src="diagnostics/capture.js?v=4.6.7" defer></script>
+  <script src="diagnostics/playlog.js?v=4.6.7" defer></script>
 </body>
 </html>
