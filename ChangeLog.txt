@@ -2,6 +2,12 @@ MOTO HUNTER - CHANGE LOG
 Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
+v4.6.1
+- Fixed: riders no longer get stuck in Homestead and the Den. Friends and enemies that rode into a corner used to sit there with no gas, because everything ahead was too close. Now a pinned rider looks all the way round, swings the bike to the best way out and rides clear, and short of room they slow down instead of stopping. In the same test rides of all 33 mission parts, riders got stuck 6 times instead of 193.
+- Riders are no longer shoved backwards through things, and one that has to be moved to open ground is only moved while you are not looking at it, unless nothing else has worked.
+- Riders steer round parked trucks.
+- Fixed: brushing the edge of a roof, crate or dock from below in mid-air could throw a bike (yours too) as high as a house. Ordinary riding, jumps and landings are exactly as before.
+
 v4.5.9
 - The Giant Tree's ramp is built of real weathered boards now: photographed wood with bumps that catch the light, every board different, a pale worn riding line, damp patches, moss along the trunk, a timber along the open edge, and log ends and braces holding it up. The exit roads match, and the trunk has proper bark up close.
 - Steering with a stick (controller or touch) is much gentler near the middle, most of all above 60 mph, so small corrections stay small. All the way over is still a full turn.
