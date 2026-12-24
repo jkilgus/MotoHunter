@@ -2,12 +2,19 @@ MOTO HUNTER - CHANGE LOG
 Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
-v4.6.0
+v4.6.2
 - The rear gun has aim assist now, just like the front gun: with an enemy near its sights behind you, the shots lead them and converge on them. It works while you look behind, when you fire it blind with its own key, and for a pistol fired back over the shoulder. In a mission it finds whoever is chasing you by itself, even while your lock is on somebody in front.
 - The brackets round a target behind you turn red when the assist has them, the same as in front.
 - New: a rear-view mirror at the top of the screen, with a small crosshair where the rear gun points. It turns red when the aim assist has somebody. One button goes round: the whole mirror, only the glass, no mirror. That is N on the keyboard and D-pad down on a controller, and your choice is remembered. Looking behind hides it. On phones it starts switched off; the choice is on the Graphics page too.
 - Controller: LB fires the rear gun now, whether you look behind or not, like the 3 key. RB is the one punch button: it swings at the side the nearest enemy is on. Q and E on the keyboard still punch left and right. If you had changed LB or RB yourself, yours stay.
 - Controller: D-pad down used to switch the engine off and on, which was easy to do by accident. The engine switch is only on the keyboard now (I), unless you give it a button yourself on the Controls page.
+
+v4.6.1
+- Fixed: riders no longer get stuck in Homestead and the Den. Friends and enemies that rode into a corner used to sit there with no gas, because everything ahead was too close. Now a pinned rider looks all the way round, swings the bike to the best way out and rides clear, and short of room they slow down instead of stopping. In the same test rides of all 33 mission parts, riders got stuck 6 times instead of 193.
+- Riders are no longer shoved backwards through things, and one that has to be moved to open ground is only moved while you are not looking at it, unless nothing else has worked.
+- Riders steer round parked trucks.
+- Fixed: brushing the edge of a roof, crate or dock from below in mid-air could throw a bike (yours too) as high as a house. Ordinary riding, jumps and landings are exactly as before.
+- New: TAKE PICTURES on the Diagnostics page. It goes through every level and mission and saves what your graphics card really draws: about 40 pictures (levels at different times of day, missions, close-ups of the bike, the garage, an explosion), four sets of eight frames in a row to catch shimmer, and four short video clips. SAVE PICTURES puts them in one file to send, so graphics and shading can be worked on from your real picture. Every scene is set up the same way each time, so pictures from before and after a change can be compared.
 
 v4.5.9
 - The Giant Tree's ramp is built of real weathered boards now: photographed wood with bumps that catch the light, every board different, a pale worn riding line, damp patches, moss along the trunk, a timber along the open edge, and log ends and braces holding it up. The exit roads match, and the trunk has proper bark up close.

@@ -109,17 +109,19 @@ Open **Diagnostics** from the pause menu or **Settings**.
 
 For scripts: `?benchmark=1` runs the check-up when the page opens (`&rides=wavy,town,features,glitches,missions,roads,sound` picks parts of it, and `&views=0-9` some of the places), and `DIAG.bench.result`, `DIAG.report()` and `DIAG.text()` hold the results.
 
+**TAKE PICTURES** goes through the levels and missions and saves what your graphics card draws (pictures, frames in a row and short clips) as one zip file. For scripts: `?benchmark=1&rides=pictures`, with `&shots=wavy-noon,den3` for only some scenes.
+
 ## Files
 
 - `index.html` is the page, with the menus and the on-screen display.
-- `Dirtbike3D_v4.6.0.js` is the game itself: terrain, physics, riders, AI, weapons and the first mission.
+- `Dirtbike3D_v4.6.2.js` is the game itself: terrain, physics, riders, AI, weapons and the first mission.
 - `campaign/` holds the story:
   - `missions.js` is missions 2 to 10, written as short scripts: places, waves, radio lines and cutscenes. Start here to change a mission.
   - `engine.js` runs them: enemy behavior, radar, targeting, radio voices, trucks, jets, checkpoints.
   - `maps.js` adds Saltwell, the drive-in, the mountain fort, Red Quarry and Snowline Pass to the world.
   - `props.js` and `kit.js` are the buildings, trucks, signs and people, and the small toolkit that builds them.
   - `ui.js` and `campaign.css` are the title screen, road map, story cards, garage and receipts.
-- `diagnostics/` holds the reports, checks, controller test, check-up and play log. It wraps the game's functions from outside, so the game runs without it.
+- `diagnostics/` holds the reports, checks, controller test, check-up, picture taker and play log. It wraps the game's functions from outside, so the game runs without it.
 - `textures/` holds the wood photos for the Giant Tree's ramp.
 - `music/` and `sound/` hold the soundtrack and the title voice.
 - `manifest.json` and `icons/` let phones add the game to the home screen.

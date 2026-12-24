@@ -1,4 +1,4 @@
-// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.6.0.js | Version 4.6.0 | Built 2026-12-24 08:41 EST (America/New_York) | Author: James Bjarne Kilgus
+// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.6.2.js | Version 4.6.2 | Built 2026-12-24 08:50 EST (America/New_York) | Author: James Bjarne Kilgus
 /* ============================================================================
    3D DIRTBIKE HILLS
 
@@ -88,7 +88,7 @@ const MANUAL_SHIFT_COOLDOWN = 45;  // physics steps
 const CAMP = { obstacles: [], obsVersion: 0 };
 const BOT = { on: false, controls: null, god: false, auto: null, log: [] };
 function botEvent(type, msg) { if (!BOT.on) return; BOT.log.push({ t: Math.round(simTime * 100) / 100, type, msg }); if (BOT.log.length > 3000) BOT.log.shift(); }   // the bot's event log (does nothing in normal play)   // the test interface, see the BOT INTERFACE section near the end
-const GAME_VERSION = '4.6.0';        // shown on the title screen (see the version rule at the top of this file)
+const GAME_VERSION = '4.6.2';        // shown on the title screen (see the version rule at the top of this file)
 const GRAVITY = 0.34;
 const BIKE_MASS = 2.5;             // heavier = engine/brake/drag forces change speed more slowly (more momentum feel)
 const DRIVE_FORCE = 0.22;          // wheel push per step in top gear at peak torque (shorter gears multiply it)
@@ -6187,7 +6187,10 @@ function solveWheelPhysics(rider, mountWorld, prevComp, isRear, gas, brake, forw
     const comp = Math.min(maxTravel, penetration);
 
     // Prevent landing spike on first frame of contact
-    const compVel = prevComp > 0.001 ? (comp - prevComp) / TICK_SCALE : 0;   // per 60 Hz tick, whatever the step
+    // The wheel can't be pushed in faster than the bike comes down on the ground (and a bit, for bumps): without that limit, the edge of a
+    // roof or a dock turning up under a wheel in mid-air counted as a huge blow and threw the bike as high as a house
+    const closing = Math.max(0, -state.vel.dot(normal)) * POSITION_STEP + 0.3;
+    const compVel = prevComp > 0.001 ? Math.min(closing, (comp - prevComp) / TICK_SCALE) : 0;   // per 60 Hz tick, whatever the step
 
     // Progressive spring rate (stiffens smoothly near full compression instead of hard-bouncing)
     const travelRatio = comp / maxTravel;
@@ -8387,6 +8390,7 @@ function avoidObstacles(rider, want, speed) {
     const a = grid.get(gx + ',' + gz); if (!a) continue;
     for (const o of a) if (!seen.has(o) && s.pos.y + 3 > o.y0 && s.pos.y < o.y1) { seen.add(o); near.push(o); }
   }
+  for (const t of CAMP.dynSolids || []) if (!t.r && Math.abs(t.vx || 0) + Math.abs(t.vz || 0) < 0.5 && Math.hypot(t.x - px, t.z - pz) < L) for (const k of [-0.7, 0, 0.7]) near.push({ round: true, x: t.x + t.s * t.hz * k, z: t.z + t.c * t.hz * k, r: t.hx });   // parked trucks
   if (!near.length) { ai.avoidH = want; ai.avoidBoxed = false; return want; }
   const MARGIN = 2.4;                                                                    // half the bike, a bit of room, and the time it takes to turn
   let best = want, bestScore = -1e9, free0 = L, bestFree = L;
@@ -8398,6 +8402,7 @@ function avoidObstacles(rider, want, speed) {
     const score = Math.min(free, L) - Math.abs(off) * 28 + (free >= L ? 40 : 0);
     if (score > bestScore) { bestScore = score; best = h; bestFree = free; }
   }
+  ai.avoidFree = bestFree;
   ai.avoidBoxed = free0 < L && bestFree < clamp(world * 0.75, 18, 150);                    // even the clearest line is closer than it can stop: brake as well as turn
   if (free0 >= L) best = want;                                                           // nothing in the way: just go where you were going
   ai.avoidH = best;

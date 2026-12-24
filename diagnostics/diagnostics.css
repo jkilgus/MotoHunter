@@ -49,3 +49,4 @@ body.touch-on #diag-readout { top: 62px; }
 .db-acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
 .db-acts button { padding: 11px 18px; border: 0; border-radius: 4px; cursor: pointer; font: 900 15px var(--slab, sans-serif); letter-spacing: 1px; color: #efe0bd; background: #4a3524; } .db-acts button:hover { background: #654a33; } .db-acts #db-copy { background: #a3342a; } .db-acts #db-copy:hover { background: #c2473a; }
 @media (max-width: 700px) { #pt-live { grid-template-columns: 1fr; } }
+.db-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; } .db-shots figure { margin: 0; } .db-shots img { display: block; width: 100%; height: auto; } .db-shots figcaption { margin-top: 4px; font-size: 13px; line-height: 1.3; color: #d9c9a4; }
