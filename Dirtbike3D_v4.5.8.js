@@ -1,4 +1,4 @@
-// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.5.7.js | Version 4.5.7 | Built 2026-12-24 07:22 EST (America/New_York) | Author: James Bjarne Kilgus
+// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.5.8.js | Version 4.5.8 | Built 2026-12-24 07:31 EST (America/New_York) | Author: James Bjarne Kilgus
 /* ============================================================================
    3D DIRTBIKE HILLS
 
@@ -88,7 +88,7 @@ const MANUAL_SHIFT_COOLDOWN = 45;  // physics steps
 const CAMP = { obstacles: [], obsVersion: 0 };
 const BOT = { on: false, controls: null, god: false, auto: null, log: [] };
 function botEvent(type, msg) { if (!BOT.on) return; BOT.log.push({ t: Math.round(simTime * 100) / 100, type, msg }); if (BOT.log.length > 3000) BOT.log.shift(); }   // the bot's event log (does nothing in normal play)   // the test interface, see the BOT INTERFACE section near the end
-const GAME_VERSION = '4.5.7';        // shown on the title screen (see the version rule at the top of this file)
+const GAME_VERSION = '4.5.8';        // shown on the title screen (see the version rule at the top of this file)
 const GRAVITY = 0.34;
 const BIKE_MASS = 2.5;             // heavier = engine/brake/drag forces change speed more slowly (more momentum feel)
 const DRIVE_FORCE = 0.22;          // wheel push per step in top gear at peak torque (shorter gears multiply it)
@@ -2224,7 +2224,7 @@ const HEADLIGHT = {
 const CALIBERS = {
   gold:   { name: 'Golden tracer', color: [1.00, 0.66, 0.14], damage: 2 },
   orange: { name: 'Orange tracer', color: [1.00, 0.36, 0.05], damage: 2 },
-  hostile: { name: 'Red tracer', color: [1.00, 0.12, 0.08], damage: 2 },   // the ambush riders: same punch as yours
+  hostile: { name: 'Red tracer', color: [1.00, 0.12, 0.08], damage: 2, speed: 1 },   // the ambush riders: same punch as yours
   hostile9: { name: 'Red tracer (9mm)', color: [1.00, 0.12, 0.08], damage: 1, speed: 0.85, tracer: 1.9 },
   w762:  { id: 'w762', name: '7.62x39 Full-Auto', color: [1.00, 0.66, 0.14], damage: 2, speed: 1 },
   mm9:   { id: 'mm9',  name: '9mm Full-Auto', color: [1.00, 1.00, 1.00], damage: 1, speed: 0.85, tracer: 1.9 },   // white tracer, 85% of the rifle round's speed

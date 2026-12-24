@@ -2,6 +2,10 @@ MOTO HUNTER - CHANGE LOG
 Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
+v4.5.8
+- Fixed: enemies with rifles (gunners, heavies, jet riders, Sable, the Lynx and some of the riders in The Big Break) and gun nests could never hit you or your friends, because their bullets had no speed. Their shots now fly and hit. The new check-up found this.
+- Tuned so the missions stay fair: rifles, bosses and gun nests hurt you less than their full damage, and a gun nest's shots scatter, so it is dangerous up close and wild from afar. The numbers are in one place, HURT in campaign/engine.js.
+
 v4.5.7
 - The benchmark is now a CHECK-UP of the whole game, not only the frame rate. It looks at every level and every part of every mission for flicker, surfaces that fight, holes in the ground, pop-in, crawling shadows, black or blank pictures, a hidden bike, and wheels that float above the ground, and shows a picture of what it finds. The frame rate part is unchanged.
 - It also rides every mission part on the autopilot and reports riders that get stuck, sink or end up in walls, and how long the physics take. It measures how smooth all seven roads are and checks that the music files are there.
