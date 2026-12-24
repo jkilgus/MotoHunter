@@ -2,6 +2,12 @@ MOTO HUNTER - CHANGE LOG
 Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
+v4.6.2
+- The radio has real recorded voices now, the same on every computer and phone, instead of the browser's own speech. Rosie, Pike, Fuse, Sable, the Lynx, the Commander, Big Dell and the clan each have a voice of their own, with a CB radio sound on top. All 199 lines are recorded, the mission tips included.
+- Tips that name a key ("Press Space to glide") are recorded for the standard keys and Xbox buttons. If you changed a key, the voice says what it is for ("Press your glider button to glide") and the caption shows your key.
+- Voices follow the Master volume and the mute key while they speak, and wait while the game is paused.
+- If a line has no recording, or a recording can't be loaded, the browser's voice reads it as before.
+
 v4.6.1
 - Fixed: riders no longer get stuck in Homestead and the Den. Friends and enemies that rode into a corner used to sit there with no gas, because everything ahead was too close. Now a pinned rider looks all the way round, swings the bike to the best way out and rides clear, and short of room they slow down instead of stopping. In the same test rides of all 33 mission parts, riders got stuck 6 times instead of 193.
 - Riders are no longer shoved backwards through things, and one that has to be moved to open ground is only moved while you are not looking at it, unless nothing else has worked.
