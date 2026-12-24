@@ -11,6 +11,13 @@ v4.6.8
 - If you end up on the ground while flyers are still up there, Rosie's winch hooks you up and puts you back on the exit road, so you can launch again.
 - Flyers steer round the Giant Tree instead of flying into it.
 
+v4.6.7
+- New: tires can be shot out. Every enemy bike has two and every enemy truck four or more. A bike on a flat is slower and weaves with sparks flying off the rim, a front tire that blows at speed throws the rider off, and a truck loses some speed with every tire. Bosses keep going on theirs, just slower. Your own tires, and your friends', can't be shot out.
+- Hold the target button (F, B on a controller, LOCK on a phone) and the aim assist goes for the tires of your target; hold it again to go back to the rider. While a rise in the ground hides the tires, it aims at the rider as usual.
+- New weapon: rockets. The bike has three hard points (two up front, one at the back), and rockets are now one of the things you can bolt to any of them, in place of a gun. The first rocket type is "Fire and Forget": a hard point loaded with it fires three, one after another, each flying dead straight the way the bike is pointing. They don't steer, so you aim with the bike. A rocket pod holds four loads and refills itself; the little rockets beside the health bar show what each rocket hard point has left. (More rocket types, like homing, can come later.)
+- Rockets fire on their own hard point's trigger, the same one that would have fired the gun there: the front pair with your main fire (or the right one's own key when the guns aren't linked), the rear pod with the rear-gun button.
+- In the story, Rosie sells rockets for 90 scrap after the first job; after that you pick which hard points carry them in Bike Setup. On a free ride you can set any hard point to rockets from the start.
+
 v4.6.6
 - The voices take their time now. There is a real pause after every sentence and exclamation, a longer one where a line trails off, and a short breath at commas. The Lynx and Sable take longer ones; Fuse and the clan hurry.
 - Everybody on the radio talks more like the outskirts: "They've got Pike! Stay on 'em!" instead of "They have Pike! Stay on them!". The captions say the same words.
