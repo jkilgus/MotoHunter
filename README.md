@@ -108,17 +108,15 @@ Open **Diagnostics** from the pause menu or **Settings**.
 - **F8** marks a moment when something looks wrong, with a picture. **F3** shows live numbers while you ride.
 - **Copy report** puts everything in one block of text: the device, problems found, frame rate, stutters and their likely cause, controller details and your settings. It leaves out player names and saved games. **Save report file** adds the pictures.
 - **Test controller** shows what a controller really sends and what the game does with it.
-- **Run check-up** tests the whole game by itself, in a few minutes. It looks for graphics glitches (flicker, surfaces fighting, holes in the ground, pop-in, black areas, a hidden bike) on every level and in every part of every mission, watches for stuck or sunken riders, measures the roads, checks the music files, and measures the frame rate on seven fixed routes and what each graphics feature costs. The results page shows a picture of each glitch. Results are kept on your device, so a run can be compared with the one before.
+- **Run check-up** tests the whole game by itself, in about five minutes. It looks for graphics glitches (flicker, surfaces fighting, holes in the ground, pop-in, black areas, a hidden bike) on every level and in every part of every mission, watches for stuck or sunken riders, measures the roads, checks the music files, and measures the frame rate on seven fixed routes and what each graphics feature costs. It also takes pictures and short clips of what your graphics card really draws. **Save everything** puts the pictures, the clips and the report in one zip file. The results page shows a picture of each glitch. Results are kept on your device, so a run can be compared with the one before.
 - **Play log** remembers how missions really go: tries, wins, fails and why, how long each part takes, and where you crash or get stuck. It stays on your device, holds no player names, only leaves it inside a report you send, and can be cleared.
 
-For scripts: `?benchmark=1` runs the check-up when the page opens (`&rides=wavy,town,features,glitches,missions,roads,sound` picks parts of it, and `&views=0-9` some of the places), and `DIAG.bench.result`, `DIAG.report()` and `DIAG.text()` hold the results.
-
-**TAKE PICTURES** goes through the levels and missions and saves what your graphics card draws (pictures, frames in a row and short clips) as one zip file. For scripts: `?benchmark=1&rides=pictures`, with `&shots=wavy-noon,den3` for only some scenes.
+For scripts: `?benchmark=1` runs the check-up when the page opens (`&rides=wavy,town,features,glitches,missions,roads,sound,pictures` picks parts of it, `&views=0-9` some of the places and `&shots=wavy-noon,den3` some of the pictures), and `DIAG.bench.result`, `DIAG.report()` and `DIAG.text()` hold the results.
 
 ## Files
 
 - `index.html` is the page, with the menus and the on-screen display.
-- `Dirtbike3D_v4.6.4.js` is the game itself: terrain, physics, riders, AI, weapons and the first mission.
+- `Dirtbike3D_v4.6.7.js` is the game itself: terrain, physics, riders, AI, weapons and the first mission.
 - `campaign/` holds the story:
   - `missions.js` is missions 2 to 10, written as short scripts: places, waves, radio lines and cutscenes. Start here to change a mission.
   - `engine.js` runs them: enemy behavior, radar, targeting, radio voices, trucks, jets, checkpoints.

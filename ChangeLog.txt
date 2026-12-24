@@ -2,6 +2,17 @@ MOTO HUNTER - CHANGE LOG
 Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
+v4.6.7
+- One benchmark instead of two: RUN CHECK-UP on the Diagnostics page now also takes the pictures and video clips, and SAVE EVERYTHING puts all of it in one file to send: frame rates, what each feature costs, glitches found, pictures, clips, the play log and the report.
+- The check-up measures what the photo textures cost, on every one of its seven rides and in the list of features.
+- The photo textures on the ground take less work to draw. Where two kinds of ground meet, only the stronger one is looked up, and small detail is left out where it would be smaller than a few pixels.
+- Far cliffs and snow walls no longer show the photo repeating in rows and squares.
+- Snow and ground far from the middle of the map no longer turn into rows of dots up close.
+- The patches in the grass on far slopes don't line up in rows any more.
+- The headlight beam is smooth, without stripes.
+- Smoke and fire right at the camera thin out instead of filling the screen.
+- The oil on the garage floor looks like oil, not like black paper cutouts.
+
 v4.6.4
 - Fixed from the pictures James took on his own graphics card:
 - Explosions have no hard edges any more. The see-through dome is a soft glow, the shockwave is a soft ring, and the fire can be seen: it starts yellow, cools to red and leaves a loose cloud of smoke. Before, black smoke hid the flames.
