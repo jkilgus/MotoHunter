@@ -1,4 +1,4 @@
-// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.6.8.js | Version 4.6.8 | Built 2026-12-24 10:00 EST (America/New_York) | Author: James Bjarne Kilgus
+// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.7.1.js | Version 4.7.1 | Built 2026-12-24 10:03 EST | Author: James Bjarne Kilgus
 /* ============================================================================
    3D DIRTBIKE HILLS
 
@@ -88,7 +88,7 @@ const MANUAL_SHIFT_COOLDOWN = 45;  // physics steps
 const CAMP = { obstacles: [], obsVersion: 0 };
 const BOT = { on: false, controls: null, god: false, auto: null, log: [] };
 function botEvent(type, msg) { if (!BOT.on) return; BOT.log.push({ t: Math.round(simTime * 100) / 100, type, msg }); if (BOT.log.length > 3000) BOT.log.shift(); }   // the bot's event log (does nothing in normal play)   // the test interface, see the BOT INTERFACE section near the end
-const GAME_VERSION = '4.6.8';        // shown on the title screen (see the version rule at the top of this file)
+const GAME_VERSION = '4.7.1';        // shown on the title screen (see the version rule at the top of this file)
 const GRAVITY = 0.34;
 const BIKE_MASS = 2.5;             // heavier = engine/brake/drag forces change speed more slowly (more momentum feel)
 const DRIVE_FORCE = 0.22;          // wheel push per step in top gear at peak torque (shorter gears multiply it)
@@ -146,6 +146,19 @@ const SLIDE = {
   spinLoss: 0.15, pivotLoss: 0.35,   // drive lost to a sliding tyre, and how much more in a power turn
   carry: 0.75,            // sliding sideways turns into going forward again as the tyre bites; the rest of that speed is lost to the dirt
   maxAngle: 0.7, maxPivot: 1.25,     // how far sideways the bike gets before the swing fades (rad), at speed / in a power turn
+};
+// --- A little wheelie (your own bike only; see applyPitchControls): hold back on the stick and accelerate from a slower speed
+// How high the front comes up follows your lean, the throttle and how hard the bike is really pushing, so easing any of them sets it down again.
+// It settles at an angle instead of tipping, so it can't throw you off. (The wheelie button is the hard pull that can.)
+const LEAN_WHEELIE = {
+  angle: 0.38,             // the most it aims for (rad above the ground's slope)
+  stick: [0.3, 0.85],     // stick back: nothing below the first (so a sloppy turn stays on two wheels), all of it above the second
+  steer: 0.7, steerUp: 0.25,   // how much of it a full turn takes away with the front wheel still down / once it is up
+  turn: 0.35,             // how much of the normal turning is left with the front up (you steer it with your weight)
+  mph: [24, 46],          // all of it below the first speed, gone above the second
+  push: 0.13,             // the drive that counts as full (a short gear on grass, about three quarters of the throttle)
+  response: 0.12,         // how quickly the rider's pull builds up and goes (per step)
+  top: 1.0,               // never nearer to vertical than this, slope and all (rad)
 };
 // --- How the bike and rider sit on a slope
 // A bike pushed fully flat against a hillside would sit exactly perpendicular to it (like a parked
@@ -4145,7 +4158,9 @@ function createBikeState(x, z, yaw = 0, bike = BIKES.b125) {
 
     slide: 0,           // 0..1 how far the rear tyre has lost its sideways grip (the player only, see updateSlide)
     slipAngle: 0,       // while it slides: how far the bike points away from where it is going (rad, + = left)
-    rearLoad: 1, rearMu: SLIDE.mu, rearPull: 0,   // what the last step found at the rear tyre: weight on it, grip under it, engine push against what it can hold
+    rearLoad: 1, rearMu: SLIDE.mu, rearPull: 0, rearPush: 0,   // what the last step found at the rear tyre: weight on it, grip under it, engine push against what it can hold, and what it really pushed
+    wheelie: 0,         // the front-up angle the rider is leaning back for right now (rad, the player only, see LEAN_WHEELIE)
+    frontUp: 0,         // 0..1 the front wheel is really off the ground because of that (smoothed)
 
     // Run status
     crashed: false,
@@ -6492,7 +6507,7 @@ function solveWheelPhysics(rider, mountWorld, prevComp, isRear, gas, brake, forw
   const gasAmt = gas ? (ctl && ctl.gasAmt !== undefined ? ctl.gasAmt : 1) : 0;          // how far the throttle / brake is pulled (the keyboard and the AI are all or nothing)
   const brakeAmt = brake ? (ctl && ctl.brakeAmt !== undefined ? ctl.brakeAmt : 1) : 0;
   const rb = (ctl && ctl.rearBrake) || 0;                                               // rear brake: 0..1
-  if (isRear) state.rearLock = 0;
+  if (isRear) { state.rearLock = 0; state.rearPush = 0; }
 
   const mine = state === player.state;
   let groundY = getTerrainHeight(mountWorld.x, mountWorld.z), bad = mine ? badGround(mountWorld.x, mountWorld.z) : 0;
@@ -6530,7 +6545,8 @@ function solveWheelPhysics(rider, mountWorld, prevComp, isRear, gas, brake, forw
 
     // Critically damped pitch & roll alignment (eliminates valley porpoising)
     const localNormal = normal.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), -state.yaw);
-    const targetPitch = Math.atan2(localNormal.z, localNormal.y);
+    const targetPitch = Math.atan2(localNormal.z, localNormal.y);          // (+ = downhill ahead)
+    const frontUp = Math.max(0, Math.min(state.wheelie, LEAN_WHEELIE.top + targetPitch));
     const terrainRoll = -Math.atan2(localNormal.x, localNormal.y);
     // The bike only partly follows a sideways slope (see BALANCE), with the cornering lean on top
     const targetRoll = terrainRoll * BALANCE.bikeRollFollow + state.leanTarget;
@@ -6538,7 +6554,7 @@ function solveWheelPhysics(rider, mountWorld, prevComp, isRear, gas, brake, forw
     state.terrainPitch = targetPitch;
 
     const wheelieNow = isRear && state.leanModel && !state.frontGround && (targetPitch - state.pitch) > 0.03;     // front wheel up: the bike pivots on its rear tyre, the ground does not level it
-    state.angVel.x += ((wheelieNow ? 0 : (targetPitch - state.pitch) * 0.028) - state.angVel.x * 0.14) * TICK_SCALE;
+    state.angVel.x += ((wheelieNow ? 0 : (targetPitch - frontUp - state.pitch) * 0.028) - state.angVel.x * 0.14) * TICK_SCALE;
     state.angVel.z += state.fastLean ? ((targetRoll - state.roll) * 0.16 - state.angVel.z * 0.5) * TICK_SCALE : ((targetRoll - state.roll) * 0.032 - state.angVel.z * 0.14) * TICK_SCALE;
 
     // Gentle safety floor only if completely bottomed out
@@ -6574,7 +6590,9 @@ function solveWheelPhysics(rider, mountWorld, prevComp, isRear, gas, brake, forw
       const engineDrive = getWheelDrive(state.bike, setup, state.gear, state.rpm) * limiter;
       state.climb = slopeForward.y;                              // how steep the ground is ahead, for the automatic gearbox
 
-      const maxDrive = grip.staticMu * normalLoad * 0.72 / BIKE_MASS;
+      const pulled = mine ? clamp(state.wheelie / 0.1, 0, 1) : 0;                               // leaning back must not be a way to go faster: with the front up the rear tyre carries the whole bike,
+      const driveLoad = pulled > 0 ? Math.min(normalLoad, 1.8 + (0.76 - 1.8) * pulled) : normalLoad;      // but what it can push then is no more than on two wheels
+      const maxDrive = grip.staticMu * driveLoad * 0.72 / BIKE_MASS;
       if (mine) state.rearPull = engineDrive / Math.max(1e-6, grip.staticMu * 0.82 * 0.72 / BIKE_MASS);
       // Past the tyres' grip the rear wheel spins. Extra power above the 200% default still helps a little
       // (the more power, the more the spinning tyre claws), so cranking the slider keeps paying off.
@@ -6592,6 +6610,7 @@ function solveWheelPhysics(rider, mountWorld, prevComp, isRear, gas, brake, forw
         state.wheelSlip = Math.max(state.wheelSlip, 0.8 * slide * gasAmt);
       }
       aLong += longForce;
+      state.rearPush = longForce;
       state.vel.addScaledVector(slopeForward, perStep(longForce));
       // Weight transfer: the drive force pushes at the ground, so it twists the bike about the rear contact patch
       // by (acceleration x height of the centre of gravity above that patch). Gravity twists it back by
@@ -6695,7 +6714,7 @@ function updateSlide(state, controls, forwardSpeed, bars) {
     const gas = controls.gas ? Math.pow(controls.gasAmt !== undefined ? controls.gasAmt : 1, S.powerCurve) * S.power * (1 - Math.exp(-S.powerBend * state.rearPull)) : 0;
     const brake = controls.brake && forwardSpeed > 1 ? (controls.brakeAmt !== undefined ? controls.brakeAmt : 1) * S.brake : 0;
     const budget = Math.pow(state.rearMu / S.mu, S.muPower) * Math.sqrt(clamp(state.rearLoad, 0.35, 1.3)) * (1 + S.climb * clamp(state.climb || 0, 0, 0.6)) * (1 - S.hang * state.slide);
-    const turning = Math.max(smoothstep01((Math.abs(bars) - 0.1) / 0.35), state.slide * smoothstep01(Math.abs(angle) / 0.25));      // straight ahead a spinning wheel just spins
+    const turning = Math.max(smoothstep01((Math.abs(bars) - 0.1) / 0.35), state.slide * smoothstep01(Math.abs(angle) / 0.25)) * (1 - clamp(state.wheelie / 0.12, 0, 1));      // straight ahead a spinning wheel just spins, and a bike on its back wheel has all its weight on it
     want = smoothstep01((Math.hypot(corner, Math.max(gas, brake) * keys) / budget - 1) / S.window) * turning;
   }
   state.slide += (want - state.slide) * gainPerStep(want > state.slide ? S.rise : S.fall);
@@ -6722,7 +6741,7 @@ function applySteeringAndLean(state, controls, forwardSpeed) {
   // 1. How far the bars may turn at this speed
   const grip = (cfg.gripBase + cfg.gripGain * smoothstep01(Math.abs(forwardSpeed) / cfg.gripSpeed)) * TICK_SCALE * TICK_SCALE;   // acceleration per step^2
   const tanLimit = sAbs > 1e-4 ? Math.min(Math.tan(cfg.lockAngle), grip * state.wheelBase / (sAbs * sAbs)) : Math.tan(cfg.lockAngle);
-  const maxBarAngle = Math.atan(tanLimit);
+  const maxBarAngle = Math.atan(tanLimit * (1 - (1 - LEAN_WHEELIE.turn) * state.frontUp));       // on the back wheel the bike only turns a little
   const fast = !!controls.analog;                         // stick: the bars follow it at once
   state.fastLean = fast;
   state.steerAngle += (controls.steer * maxBarAngle - state.steerAngle) * gainPerStep(fast ? 1 : cfg.response);
@@ -6754,6 +6773,14 @@ function applyPitchControls(state, controls) {
   state.leanModel = false;                                          // the weight-shift wheelie model is retired: the bike uses the plain drive twist + direct pitch nudges again
   const cmd = clamp((controls.bodyLean || 0) + (controls.pitchUp ? 1 : 0) - (controls.pitchDown ? 1 : 0), -1, 1);   // the rider's weight shift: stick back / wheelie key = back, stick forward / nose key = forward
   state.leanBack += (cmd - state.leanBack) * gainPerStep(LEAN.response);   // purely visual (on the ground and in the air): tilts and shifts the rider figure; the bike's physics ignore it
+  let up = 0;
+  state.frontUp += ((state.wheelie > 0.05 && state.rearGround && !state.frontGround ? 1 : 0) - state.frontUp) * gainPerStep(0.12);
+  if (state === player.state && controls.bodyLean > 0 && state.rearGround) {        // stick back on the gas: the front comes up a little
+    const W = LEAN_WHEELIE, mph = Math.hypot(state.vel.x, state.vel.z) * MPH_PER_UNIT;
+    up = W.angle * smoothstep01((controls.bodyLean - W.stick[0]) / (W.stick[1] - W.stick[0])) * (1 - (W.steer + (W.steerUp - W.steer) * state.frontUp) * Math.abs(controls.steer)) *
+      clamp(state.rearPush / W.push, 0, 1) * (1 - smoothstep01((mph - W.mph[0]) / (W.mph[1] - W.mph[0]))) * (1 - state.slide);
+  }
+  state.wheelie += (up - state.wheelie) * gainPerStep(LEAN_WHEELIE.response);
   if (controls.pitchUp) state.angVel.x -= perStep(0.0085);
   if (controls.pitchDown) state.angVel.x += perStep(0.0085);
   if (!state.grounded && controls.bodyLean) state.angVel.x -= perStep(0.00125 * controls.bodyLean);   // left stick in the air: back tilts the nose up, forward tips it down, gently and in proportion to the stick

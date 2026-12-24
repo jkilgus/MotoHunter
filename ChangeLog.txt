@@ -2,7 +2,7 @@ MOTO HUNTER - CHANGE LOG
 Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
-v4.6.8
+v4.7.1
 - The 125 is yours before the big climb now: Rosie gives it to you after Night Haul, for free. It used to cost 220 scrap and only went on sale after Tree Fort. The ride up the Giant Tree takes a bit over half as long on it. If you already finished Night Haul, it is in your garage.
 - Your glider turns much harder. Up to about half stick it flies as it always did. With the stick all the way over, a half turn takes 4 seconds instead of 6.6. Pull back in the turn as well (stick back, or S) and it takes 2.5, but that costs speed. On the keyboard the wing banks quicker too.
 - The Giant Tree's air fight can be won now. Two flyers go for you at a time while the others circle wide with their guns quiet, and then they trade places. They fly a little slower and turn a little wider than before.
@@ -10,6 +10,11 @@ v4.6.8
 - Flyers in every mission: they no longer circle you endlessly at a distance where nobody can shoot. Far away they come round for a new pass, and close in they break off if neither of you can point at the other.
 - If you end up on the ground while flyers are still up there, Rosie's winch hooks you up and puts you back on the exit road, so you can launch again.
 - Flyers steer round the Giant Tree instead of flying into it.
+
+v4.6.9
+- New: little wheelies. Hold back on the left stick (or the touch stick) and accelerate from a slower speed, and the front wheel comes up. How high depends on how far you lean, how much gas you give and how hard the bike pulls. Ease off either one and it sets down again, and it comes down by itself as you pick up speed. It can't throw you off.
+- You can still turn a little while the front wheel is up, about a third as sharply as on two wheels. Coming down gives you the full turn back.
+- A wheelie is for show: it doesn't make the bike accelerate or climb better. The wheelie button is still the hard pull.
 
 v4.6.7
 - New: tires can be shot out. Every enemy bike has two and every enemy truck four or more. A bike on a flat is slower and weaves with sparks flying off the rim, a front tire that blows at speed throws the rider off, and a truck loses some speed with every tire. Bosses keep going on theirs, just slower. Your own tires, and your friends', can't be shot out.
