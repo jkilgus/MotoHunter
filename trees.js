@@ -217,7 +217,7 @@
   // In units of a tree's own scale: the needles start 3 up and end 12.5 up. Three kinds of crown, turned every which way.
   (function forest() {
     if (!FOREST.length) return;
-    const mat = boughMaterial(false), core = coreMaterial(false, 70), KINDS = 3, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s3 = new THREE.Vector3();
+    const mat = boughMaterial(false), core = coreMaterial(false, 560), KINDS = 3, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s3 = new THREE.Vector3();
     const coreG = new THREE.LatheGeometry([[0, 3.9], [2.0, 4.0], [1.15, 7.7], [1.4, 8.2], [0, 11.8]].map(a => new THREE.Vector2(...a)), 10);
     const cone = new THREE.InstancedMesh(coreG, core, FOREST.length); cone.castShadow = true; cone.frustumCulled = false; roadGroup.add(cone);
     const kinds = Array.from({ length: KINDS }, () => {
