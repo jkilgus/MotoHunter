@@ -1,4 +1,4 @@
-// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.6.2.js | Version 4.6.2 | Built 2026-12-24 08:50 EST (America/New_York) | Author: James Bjarne Kilgus
+// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.6.3.js | Version 4.6.3 | Built 2026-12-24 09:07 EST (America/New_York) | Author: James Bjarne Kilgus
 /* ============================================================================
    3D DIRTBIKE HILLS
 
@@ -88,7 +88,7 @@ const MANUAL_SHIFT_COOLDOWN = 45;  // physics steps
 const CAMP = { obstacles: [], obsVersion: 0 };
 const BOT = { on: false, controls: null, god: false, auto: null, log: [] };
 function botEvent(type, msg) { if (!BOT.on) return; BOT.log.push({ t: Math.round(simTime * 100) / 100, type, msg }); if (BOT.log.length > 3000) BOT.log.shift(); }   // the bot's event log (does nothing in normal play)   // the test interface, see the BOT INTERFACE section near the end
-const GAME_VERSION = '4.6.2';        // shown on the title screen (see the version rule at the top of this file)
+const GAME_VERSION = '4.6.3';        // shown on the title screen (see the version rule at the top of this file)
 const GRAVITY = 0.34;
 const BIKE_MASS = 2.5;             // heavier = engine/brake/drag forces change speed more slowly (more momentum feel)
 const DRIVE_FORCE = 0.22;          // wheel push per step in top gear at peak torque (shorter gears multiply it)
@@ -4067,7 +4067,7 @@ const ACTIONS = [
   { id: 'engine', label: 'Engine start / stop', def: 'KeyI' },
   { id: 'meleeL', label: 'Punch left', def: 'KeyQ' },
   { id: 'meleeR', label: 'Punch right', def: 'KeyE' },
-  { id: 'melee', label: 'Punch toward the nearest enemy', def: '' },
+  { id: 'melee', label: 'Punch the nearest enemy, or rockets with nobody close', def: '' },
   { id: 'lights', label: 'Headlight & tail light', def: 'KeyL' },
   { id: 'mute', label: 'Mute sound', def: 'KeyM' },
   { id: 'reset', label: 'Reset bike', def: 'KeyR' },
@@ -4075,10 +4075,11 @@ const ACTIONS = [
   { id: 'gun1', label: 'Fire gun 1 (left)', def: 'Digit1' },
   { id: 'gun2', label: 'Fire gun 2 (right)', def: 'Digit2' },
   { id: 'gun3', label: 'Fire gun 3 (rear)', def: 'Digit3' },
+  { id: 'rocket', label: 'Fire rockets (three in a row)', def: 'KeyT' },
   { id: 'gunLink', label: 'Link / unlink guns', def: 'KeyK' },
   { id: 'glider', label: 'Hang glider', def: 'Space' },
   { id: 'jet', label: 'Sweep wings back / jet boosters (hold)', def: 'ShiftLeft' },
-  { id: 'target', label: 'Lock on / next target', def: 'KeyF' },
+  { id: 'target', label: 'Lock on / next target (hold: aim at the tires)', def: 'KeyF' },
   { id: 'cruise', label: 'Cruise control (full throttle)', def: 'Backslash' },
   { id: 'healthbars', label: 'Enemy health bars', def: 'KeyH' },
   { id: 'view', label: 'First person view (switches between the two first person views)', def: 'KeyC' },
@@ -4554,8 +4555,10 @@ function renderHelp() {
     k('wheelie') + ' / ' + k('nose') + ': Wheelie / Air Pitch',
     k('shiftDown') + ' / ' + k('shiftUp') + ': Shift down / up',
     k('fire') + ': Fire machine gun(s)',
-    inputIsPad && padBindings.melee >= 0 ? k('melee') + ': Punch toward the nearest enemy' : k('meleeL') + ' / ' + k('meleeR') + ': Punch left / right',
+    inputIsPad && padBindings.melee >= 0 ? k('melee') + ': Punch the nearest enemy, or fire rockets with nobody close' : k('meleeL') + ' / ' + k('meleeR') + ': Punch left / right',
     k('gun1') + ' / ' + k('gun2') + ' / ' + k('gun3') + ': Fire only gun 1 / gun 2 / the rear gun',
+    ...(inputIsPad && !(padBindings.rocket >= 0) ? [] : [k('rocket') + ': Fire three rockets, straight ahead']),
+    k('target') + ': Lock on / next target (hold: aim at the tires)',
     k('gunLink') + ': Link / unlink the guns',
     k('glider') + ': Hang glider out / in (' + (inputIsPad ? '<b>L-Stick</b> tilts forward / back and banks' : k('gas') + ' / ' + k('brake') + ' tilt forward / back') + ')',
     k('cruise') + ': Cruise control (hold throttle)',
@@ -5852,7 +5855,7 @@ function doAction(action) {
   else if (action === 'lights') player.lights = !player.lights;
   else if (action === 'healthbars') game.enemyBars = !game.enemyBars;
   else if (action === 'glider') toggleGlider(player);
-  else if (action === 'target') { if (CAMP.nextTarget) CAMP.nextTarget(); }
+  else if (action === 'target') { if (CAMP.pressTarget) CAMP.pressTarget(); else if (CAMP.nextTarget) CAMP.nextTarget(); }
   else if (action === 'gunLink') setGunLink(!player.gunLink);
   else if (action === 'cruise') player.cruise = !player.cruise;
   else if (action === 'view') setViewMode(viewMode === 1 ? 2 : 1);   // chase -> first person, then between the two first person views
@@ -6087,6 +6090,7 @@ function getKeyboardControls() {
     gun1: heldAct('gun1') && !game.paused,
     gun2: heldAct('gun2') && !game.paused,
     gun3: heldAct('gun3') && !game.paused,
+    rocket: (heldAct('rocket') || (tl && !!touchCtl.rocket)) && !game.paused,
   };
 }
 
@@ -6772,6 +6776,7 @@ function stepRiderInner(rider, controls) {
   if (state.crashed) return null;
   if (rider.bail) return stepBail(rider);
   if (rider.glider.on) return stepGlide(rider, controls);
+  if (rider.tires) controls = CAMP.limpControls(rider, controls);                       // riding on a flat (weapons/tires.js)
 
   // Gravity & air drag (drag grows steeply with speed, so a bike keeps its momentum until it is really flying)
   state.vel.y -= perStep(GRAVITY);
@@ -6829,9 +6834,10 @@ function stepPlayer() {
     for (let gi = 0; gi < 2; gi++) if (player.gunOn[gi] && isSemi(player, gi)) { fireSemi(player, gi, true); break; }
   }
   stepAmmo(player);
-  if (!heldAct('melee')) player.punchSide = 0; else if (!player.punchSide) player.punchSide = punchSide(player);      // (the side is chosen when you press, and kept until you let go)
+  if (!heldAct('melee')) player.punchSide = 0; else if (!player.punchSide) player.punchSide = CAMP.rocketsNotFists && CAMP.rocketsNotFists() ? 2 : punchSide(player);      // (chosen when you press, and kept until you let go: 1 left, -1 right, 2 the rockets)
   const canPunch = !game.paused && !player.bail;
-  stepMelee(player, canPunch && (heldAct('meleeL') || player.punchSide > 0), canPunch && (heldAct('meleeR') || player.punchSide < 0));
+  stepMelee(player, canPunch && (heldAct('meleeL') || player.punchSide === 1), canPunch && (heldAct('meleeR') || player.punchSide === -1));
+  if (CAMP.rocketTrigger) CAMP.rocketTrigger(canPunch && (controls.rocket || player.punchSide === 2));
   // looking back: the fire keys work the rear gun instead of the front ones
   if (behind) { stepGun(player, [false, false], player.gunLink); stepRearGun(player, any || controls.gun3); }
   else {
@@ -6963,6 +6969,7 @@ function syncBikeMeshes(rider, euler, forwardSpeed) {
   );
   model.frontWheel.hub.rotation.set(0, state.steerAngle * 0.6 + state.steerInput * STEERING.barDisplay, sideDeflection * 0.8);
   model.frontWheel.spin.rotation.x = state.frontSpin;
+  if (rider.tires) CAMP.drawTires(rider);
   updateSwingarm(model);
 
   // Front fork aligned with steering angle and compression
@@ -7982,6 +7989,7 @@ function respawnAiRider(rider) {
   }
 
   placeRider(rider, spot.x, spot.z, Math.random() * Math.PI * 2);
+  if (rider.tires) CAMP.freshTires(rider);
   rider.ai.respawnTimer = 0;
   rider.ai.stuckSteps = 0;
   rider.ai.replanCooldown = 0;
@@ -8511,7 +8519,7 @@ function getAiControls(rider) {
   else if (ai.hostile) { const pv = Math.hypot(player.state.vel.x, player.state.vel.z); cruise = Math.min(Math.max((58 + ai.speedRoll * 7) / MPH_PER_UNIT, pv * 0.9), 64.5 / MPH_PER_UNIT); if (isFleeing(ai)) cruise = (65.5 + ai.speedRoll * 3) * (rider.catchup || 1) / MPH_PER_UNIT; }   // they top out around 70 mph (more if they have fallen behind)   // fleeing: flat out
   const turnFactor = 1 - Math.min(1, Math.abs(headingError) / 1.2) * style.turnSlowdown;
   const gradeFactor = 1 - Math.min(style.gradeSlowdown, Math.abs(grade));
-  const targetSpeed = cruise * turnFactor * gradeFactor;
+  const targetSpeed = cruise * turnFactor * gradeFactor * (rider.limp || 1);       // (limp: a tire is shot out)
 
   const gas = speed < targetSpeed && !boxed;
   const brake = boxed ? speed > 6 : speed > targetSpeed * style.overspeedBrake + 2;
@@ -8550,17 +8558,17 @@ function spawnShockwave(x, z, speed, maxR, width, delay = 0) {
   const mesh = new THREE.Mesh(geo, fxRingMat.clone()); mesh.frustumCulled = false; mesh.visible = false; scene.add(mesh);
   fxRings.push({ mesh, x, z, r: 0, speed, maxR, width, delay, SEG });
 }
-function spawnFlash(x, y, z) {
+function spawnFlash(x, y, z, size = 1) {
   const m = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), fxFlashMat.clone()); m.position.set(x, y, z); m.frustumCulled = false; scene.add(m);
-  fxRings.push({ flash: m, age: 0 });
+  fxRings.push({ flash: m, age: 0, size });
 }
 function updateCrashFx(dt) {
   for (let i = fxRings.length - 1; i >= 0; i--) {
     const f = fxRings[i];
     if (f.flash) {                                                                 // the white-hot burst at the moment of impact
-      f.age += dt; const k = f.age / 0.55;
+      f.age += dt; const k = f.age / (0.55 * Math.sqrt(f.size));
       if (k >= 1) { scene.remove(f.flash); f.flash.geometry.dispose(); f.flash.material.dispose(); fxRings.splice(i, 1); continue; }
-      f.flash.scale.setScalar(2 + 22 * Math.sqrt(k)); f.flash.material.opacity = 0.9 * (1 - k) * (1 - k);
+      f.flash.scale.setScalar((2 + 22 * Math.sqrt(k)) * f.size); f.flash.material.opacity = 0.9 * (1 - k) * (1 - k);
       continue;
     }
     if (f.delay > 0) { f.delay -= dt; continue; }
@@ -8827,7 +8835,7 @@ function stepRearGun(rider, trigger) {
   }
 }
 
-// ---- Melee: Q punches to your left, E to your right, RB on a controller to the side somebody is on ---------------------------------------------------
+// ---- Melee: Q punches to your left, E to your right, RB on a controller to the side somebody is on (with nobody close, RB fires the rockets) ---------------------------------------------------
 const MELEE = { duration: 0.34, cooldown: 0.113, hitAt: 0.45, reach: 3.2, along: 2.4, damage: 1 };
 function playPunch(hit) {
   if (!audio.ctx || audio.muted || audio.ctx.state !== 'running') return;
@@ -9036,7 +9044,7 @@ function stepBullets() {
     if (tWall < tGround) tGround = tWall;
 
     // riders: closest point of the segment to each bike
-    let tRider = 2, hitRider = null;
+    let tRider = 2, hitRider = null, wheel = -1;
     const segLen2 = dx * dx + dy * dy + dz * dz;
     const owner = b.owner[i];
     const R0 = GUN.hitRadius;
@@ -9048,13 +9056,15 @@ function stepBullets() {
       let t = segLen2 > 0 ? (cx * dx + cy * dy + cz * dz) / segLen2 : 0;
       t = t < 0 ? 0 : t > 1 ? 1 : t;
       const ex = cx - dx * t, ey = cy - dy * t, ez = cz - dz * t;
-      if (ex * ex + ey * ey + ez * ez <= R * R && t < tRider) { tRider = t; hitRider = rider; }
+      if (ex * ex + ey * ey + ez * ez <= R * R && t < tRider) { tRider = t; hitRider = rider; wheel = -1; }
+      if (owner === player && CAMP.tireHit) { const w = CAMP.tireHit(rider, x0, y0, z0, dx, dy, dz); if (w < 2 && w <= tRider) { tRider = w; hitRider = rider; wheel = CAMP.tireHit.w; } }      // your shots can take a tire out
     }
 
     const tThing = CAMP.bulletHit ? CAMP.bulletHit(i, x0, y0, z0, dx, dy, dz, Math.min(tGround, tRider)) : 2;      // trucks, tanks, towers: anything that can be shot to bits
     if (tThing <= 1) removeBullet(i);
     else if (hitRider && tRider <= tGround) {
-      damageRider(hitRider, owner, b.caliber[i].damage, x0 + dx * tRider, y0 + dy * tRider, z0 + dz * tRider);
+      if (wheel >= 0) CAMP.hurtTire(hitRider, wheel, b.caliber[i].damage, x0 + dx * tRider, y0 + dy * tRider, z0 + dz * tRider);
+      else damageRider(hitRider, owner, b.caliber[i].damage, x0 + dx * tRider, y0 + dy * tRider, z0 + dz * tRider);
       removeBullet(i);
     } else if (tGround <= 1) {
       const gx = x0 + dx * tGround, gz = z0 + dz * tGround;
@@ -9196,6 +9206,8 @@ function spawnPuffs(x, y, z, count, kind) {
       up = 1.3 + r3 * 1.6; spread = 1.4; life = 0.45 + r3 * 0.3; size = 0.14; grow = 0.35;
     } else if (kind === 'smoke') {            // faint black exhaust smoke: drifts up, widens and fades
       c = [0.05, 0.05, 0.06]; up = 0.5 + r3 * 0.4; spread = 0.5; life = 1.3 + r3 * 0.7; size = 0.5; grow = 3.6;
+    } else if (kind === 'rsmoke') {           // a rocket's pale trail: it hangs where it was left
+      const g = 0.62 + r3 * 0.16; c = [g, g * 0.97, g * 0.92]; up = 0.1 + r3 * 0.3; spread = 0.5; life = 0.7 + r3 * 0.7; size = 0.42; grow = 3.2;
     } else if (kind === 'bsmoke') {           // the boss's thick black smoke
       c = [0.02, 0.02, 0.02]; up = 1.0 + r3 * 0.8; spread = 1.6; life = 1.8 + r3 * 1.0; size = 1.5; grow = 4.5;
     } else if (kind === 'flame') {
@@ -9210,7 +9222,7 @@ function spawnPuffs(x, y, z, count, kind) {
     puffs.pos[i * 3] = x; puffs.pos[i * 3 + 1] = y; puffs.pos[i * 3 + 2] = z;
     puffs.vel[i * 3] = r1 * spread; puffs.vel[i * 3 + 1] = up; puffs.vel[i * 3 + 2] = r2 * spread;
     puffs.life[i] = puffs.maxLife[i] = life; puffs.size[i] = size; puffs.grow[i] = grow;
-    puffs.alpha[i] = kind === 'smoke' ? 0.38 : kind === 'bsmoke' ? 0.8 : 1; puffs.buoy[i] = kind === 'smoke' || kind === 'bsmoke' ? 6.0 : kind === 'flame' ? 3.0 : 0;     // smoke is weightless
+    puffs.alpha[i] = kind === 'smoke' ? 0.38 : kind === 'rsmoke' ? 0.55 : kind === 'bsmoke' ? 0.8 : 1; puffs.buoy[i] = kind === 'smoke' || kind === 'bsmoke' || kind === 'rsmoke' ? 6.0 : kind === 'flame' ? 3.0 : 0;     // smoke is weightless
     puffs.col[i * 3] = c[0]; puffs.col[i * 3 + 1] = c[1]; puffs.col[i * 3 + 2] = c[2];
   }
 }
@@ -10003,7 +10015,7 @@ function botControls() {
   const c = BOT.auto ? botAutoControls() : BOT.controls, g = c.gas ? 1 : 0, b = c.brake ? 1 : 0;
   return { gas: !!c.gas, brake: !!c.brake, gasAmt: c.gasAmt != null ? c.gasAmt : g, brakeAmt: c.brakeAmt != null ? c.brakeAmt : b, kGas: g, kBrake: b, rearBrake: c.rearBrake || 0,
     steer: clamp(c.steer || 0, -1, 1), bodyLean: c.bodyLean || 0, glideTilt: c.glideTilt || 0, analog: true, pitchUp: !!c.pitchUp, pitchDown: !!c.pitchDown,
-    jet: c.jet || 0, fire: !!c.fire, gun1: !!c.gun1, gun2: !!c.gun2, gun3: !!c.gun3 };
+    jet: c.jet || 0, fire: !!c.fire, gun1: !!c.gun1, gun2: !!c.gun2, gun3: !!c.gun3, rocket: !!c.rocket };
 }
 if (/[?&]bot=1/.test(location.search) || window.__BOT) {
   BOT.on = true;

@@ -29,7 +29,7 @@ Besides high framerates, super far view distances were very important, with mini
 Ten missions, set in a 1970s that never quite happened. The Cat Slash clan charges everybody for using the road. Rosie runs the garage in Saltwell, and she has had enough.
 
 - Your bike comes home the way you left it. Damage carries over to the next mission until you pay to fix it.
-- Scrap from the road buys armor, tires, guns and a second jet at Rosie's garage, between missions.
+- Scrap from the road buys armor, tires, guns, rockets and a second jet at Rosie's garage, between missions.
 - Pike rides with you for most of it.
 - Every mission has checkpoints, a story card before it and a receipt after it.
 - The radio is spoken out loud with your browser's own voices. The mute key turns it off with the rest of the sound.
@@ -64,10 +64,11 @@ These are the default keys. You can change them from **Controls** on the title s
 | **Enter** | Fire guns |
 | **Q** / **E** | Punch left / right |
 | **1** / **2** / **3** | Fire only gun 1 / gun 2 / the rear gun |
+| **T** | Fire rockets: three in a row, straight ahead |
 | **K** | Link or unlink the guns |
 | **Space** | Hang glider out / in (**W** / **S** tilt it forward / back) |
 | **Shift** | Sweep the glider's wings back to dive, and light the jet boosters once you have found them (hold) |
-| **F** | Lock on / next target |
+| **F** | Lock on / next target. Hold it to aim at the target's tires, and hold it again to aim at the rider |
 | **\\** | Cruise control |
 | **C** | First-person view |
 | **V** | Camera distance (drag with the left mouse button to orbit) |
@@ -83,7 +84,7 @@ These are the default keys. You can change them from **Controls** on the title s
 
 If one of these keys was already taken by your own key setup, the new action starts out unbound. Set it from **Controls**.
 
-On a controller, the left stick steers, the right stick moves the camera, **Y** changes the camera distance, **B** locks on to a target, **LB** fires the rear gun, **RB** punches toward the nearest enemy, D-pad right pulls a wheelie, D-pad down changes the mirror, and Start pauses the game. Xbox and Moga controllers work as they are. If another controller has its buttons mixed up, use **Set up controller** on the Controls page.
+On a controller, the left stick steers, the right stick moves the camera, **Y** changes the camera distance, **B** locks on to a target (hold it to aim at the tires), **LB** fires the rear gun, **RB** punches the nearest enemy, or fires the rockets when nobody is close enough to punch, D-pad right pulls a wheelie, D-pad down changes the mirror, and Start pauses the game. Xbox and Moga controllers work as they are. If another controller has its buttons mixed up, use **Set up controller** on the Controls page.
 
 ### On a phone
 
@@ -93,7 +94,7 @@ On iPhone, tap **Share > Add to Home Screen** to play full screen. Phones use a 
 
 ## Running it yourself
 
-The game is plain HTML and JavaScript with no build step. It uses [three.js](https://threejs.org/) r128, loaded from a CDN, so you need an internet connection. To run a local copy, download the repository and open `index.html` in your browser. Keep the `.js` file and the `campaign`, `diagnostics`, `music`, `sound` and `textures` folders next to it.
+The game is plain HTML and JavaScript with no build step. It uses [three.js](https://threejs.org/) r128, loaded from a CDN, so you need an internet connection. To run a local copy, download the repository and open `index.html` in your browser. Keep the `.js` file and the `campaign`, `diagnostics`, `music`, `sound`, `textures` and `weapons` folders next to it.
 
 Versions still being worked on (open pull requests) can be played from the [previews page](https://jkilgus.github.io/MotoHunter/preview/). They share saved settings and profiles with the live game in the same browser.
 
@@ -114,13 +115,14 @@ For scripts: `?benchmark=1` runs the check-up when the page opens (`&rides=wavy,
 ## Files
 
 - `index.html` is the page, with the menus and the on-screen display.
-- `Dirtbike3D_v4.6.2.js` is the game itself: terrain, physics, riders, AI, weapons and the first mission.
+- `Dirtbike3D_v4.6.3.js` is the game itself: terrain, physics, riders, AI, weapons and the first mission.
 - `campaign/` holds the story:
   - `missions.js` is missions 2 to 10, written as short scripts: places, waves, radio lines and cutscenes. Start here to change a mission.
   - `engine.js` runs them: enemy behavior, radar, targeting, radio voices, trucks, jets, checkpoints.
   - `maps.js` adds Saltwell, the drive-in, the mountain fort, Red Quarry and Snowline Pass to the world.
   - `props.js` and `kit.js` are the buildings, trucks, signs and people, and the small toolkit that builds them.
   - `ui.js` and `campaign.css` are the title screen, road map, story cards, garage and receipts.
+- `weapons/` holds the newer weapons: `tires.js` (tires that can be shot out) and `rockets.js`. The numbers to tune are at the top of each file.
 - `diagnostics/` holds the reports, checks, controller test, check-up, picture taker and play log. It wraps the game's functions from outside, so the game runs without it.
 - `textures/` holds the wood photos for the Giant Tree's ramp.
 - `music/` and `sound/` hold the soundtrack and the title voice.

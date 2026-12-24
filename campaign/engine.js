@@ -117,15 +117,21 @@
     if (hx !== undefined) spawnPuffs(hx, hy, hz, 3, 'spark'); if (t.onHit) t.onHit(amount, by, t);
     if (t.hp <= 0) { t.hp = 0; t.alive = false; botEvent('thing-down', t.name || 'thing'); if (t.solid && !t.keepSolid) { t.solid.gone = true; CAMP.gridRemove(t.solid); } if (t.onDeath) t.onDeath(by, t); }
   };
-  CAMP.bulletHit = (i, x0, y0, z0, dx, dy, dz, lim) => {
-    if (!things.length) return 2; const owner = bullets.owner[i], team = teamOf(owner), L2 = dx * dx + dy * dy + dz * dz; let best = 2, hit = null;
+  // the first thing of the other side that the line from (x0, y0, z0) along (dx, dy, dz) runs into: { hit, k }, k = how far along (0..1)
+  const sweep = { hit: null, k: 2 };
+  CAMP.sweepThings = (team, x0, y0, z0, dx, dy, dz) => {
+    const L2 = dx * dx + dy * dy + dz * dz; let best = 2, hit = null;
     for (const t of things) {
       if (!t.alive || t.team === team || t.ghost) continue; const p = t.pos, bound = (t.bound || t.r) + 6; if (Math.abs(p.x - x0) > bound || Math.abs(p.z - z0) > bound) continue; let k = 2;
       if (t.solid) k = CAMP.segSolid(t.solid, x0, y0, z0, x0 + dx, y0 + dy, z0 + dz);
       else { const cx = p.x - x0, cy = p.y - y0, cz = p.z - z0; let u = (cx * dx + cy * dy + cz * dz) / L2; u = u < 0 ? 0 : u > 1 ? 1 : u; const ex = cx - dx * u, ey = cy - dy * u, ez = cz - dz * u; if (ex * ex + ey * ey + ez * ez < t.r * t.r) k = u; }
       if (k < best) { best = k; hit = t; }
     }
-    if (hit && best <= lim + (hit.solid ? 0.02 : 0)) { hurtThing(hit, bullets.caliber[i].damage, owner, x0 + dx * best, y0 + dy * best, z0 + dz * best); return best; } return 2;
+    sweep.hit = hit; sweep.k = best; return sweep;
+  };
+  CAMP.bulletHit = (i, x0, y0, z0, dx, dy, dz, lim) => {
+    if (!things.length) return 2; const owner = bullets.owner[i], { hit, k } = CAMP.sweepThings(teamOf(owner), x0, y0, z0, dx, dy, dz);
+    if (hit && k <= lim + (hit.solid ? 0.02 : 0)) { const x = x0 + dx * k, y = y0 + dy * k, z = z0 + dz * k, dmg = bullets.caliber[i].damage, tire = owner === player && hit.isTruckThing && CAMP.truckTire && CAMP.truckTire(hit.isTruckThing, x, y, z, dmg); hurtThing(hit, tire ? dmg * CAMP.TIRE.toBody : dmg, owner, x, y, z); return k; } return 2;
   };
   const shake = CAMP.shakeState = { a: 0 };
   CAMP.shake = (x, y, z, size) => { const d = camera.position.distanceTo(_t.set(x, y, z)); shake.a = Math.min(1.6, shake.a + size * Math.max(0, 1 - d / 420)); };
@@ -251,7 +257,7 @@
   // ---- guns: lead the target, fire in bursts, hold fire through walls
   const _aim = V3(0, 0, 0);
   function aimAt(r, f, muzzle, out) {
-    const s = r.state, p = foePos(f), v = foeVel(f), hy = f.isThing || f.isTruck ? (f.aimY || 0) : 0.9 * (f.bossScale || 1); let dx = p.x - s.pos.x, dy = p.y + hy - s.pos.y - 1.1, dz = p.z - s.pos.z; const d = Math.hypot(dx, dy, dz), t = d / muzzle;
+    const s = r.state, tire = r === player && CAMP.aimLow ? CAMP.tirePoint(f) : null, p = tire || foePos(f), v = foeVel(f), hy = tire ? 0 : f.isThing || f.isTruck ? (f.aimY || 0) : 0.9 * (f.bossScale || 1); let dx = p.x - s.pos.x, dy = p.y + hy - s.pos.y - 1.1, dz = p.z - s.pos.z; const d = Math.hypot(dx, dy, dz), t = d / muzzle;
     out.set(dx + (v.x - s.vel.x) * K * t, dy + (v.y - s.vel.y) * K * t * 0.7 + 0.5 * GUN.gravity * t * t, dz + (v.z - s.vel.z) * K * t); return d;
   }
   function shoot(r, f, o = {}) {
@@ -286,7 +292,7 @@
       }
     }
     CAMP.syncObstacles(); const h = o.rail ? brg : avoidObstacles(r, brg, sp), err = wrapAngle(h - s.yaw), boxed = !o.rail && !!ai.avoidBoxed, room = boxed ? Math.max(6, (ai.avoidFree || 0) * 1.1) : 1e9;      // short of room: only as fast as it can still stop
-    const w = Math.min(want, room, ai.top * (ai.over || 1)) * (1 - Math.min(1, Math.abs(err) / 1.3) * 0.5) / K, n = getTerrainNormal(s.pos.x, s.pos.z), slope = Math.atan2(n.x * sy + n.z * cy, n.y), pe = s.pitch - slope, gas = sp < w;
+    const w = Math.min(want, room, ai.top * (ai.over || 1) * (r.limp || 1)) * (1 - Math.min(1, Math.abs(err) / 1.3) * 0.5) / K, n = getTerrainNormal(s.pos.x, s.pos.z), slope = Math.atan2(n.x * sy + n.z * cy, n.y), pe = s.pitch - slope, gas = sp < w;
     if (gas && s.grounded && w - sp > 1) { const a = perStep(ai.push || 0.05); s.vel.x += sy * a; s.vel.z += cy * a; }        // a hidden helping hand, so a chase stays a chase
     return { gas, brake: sp > w * 1.2 + (boxed ? 0.5 : 2), steer: clamp(err * (boxed ? 3.2 : 2.5), -1, 1), pitchUp: pe > 0.14, pitchDown: pe < -0.14 };
   }
@@ -489,10 +495,10 @@
       this.solid = { x: 0, z: 0, y0: 0, y1: 0, hx: M.W / 2, hz: M.L / 2, ry: 0, c: 1, s: 0, top: false }; CAMP.dynSolids.push(this.solid);
       this.thing = CAMP.thing({ x: 0, y: 0, z: 0, solid: this.solid, bound: M.L, hp: this.hp, team: this.team, name: this.name, keepSolid: true, isTruckThing: this, onHit: (a, by) => { this.hp = this.thing.hp; if (this.onHit) this.onHit(a, by); }, onDeath: by => this.die(by), soft: o.soft, guard: o.guard }); trucks.push(this); this.place();
     }
-    place() { const q = this.route.at(this.s), b = this.route.at(Math.max(0, this.s - this.L * 0.6)), yaw = Math.atan2(q.x - b.x || q.tx, q.z - b.z || q.tz); this.yaw = yaw; const x = (q.x + b.x) / 2 + Math.cos(yaw) * this.lat, z = (q.z + b.z) / 2 - Math.sin(yaw) * this.lat, sn = Math.sin(yaw), cs = Math.cos(yaw), h = (u, v) => { groundRefY = (this.pos.y || (q.y !== undefined ? q.y : -1e9)) + 2.2; if (q.y !== undefined) groundRefY = q.y + 1.5; const y = getTerrainHeight(x + sn * v + cs * u, z + cs * v - sn * u); groundRefY = -1e9; return y; }, F = this.L * 0.36, W = this.W * 0.4, a = h(W, F), b2 = h(-W, F), c = h(W, -F), d = h(-W, -F), y = (a + b2 + c + d) / 4; this.pos.set(x, y, z); const bounce = this.speed > 3 ? Math.sin(this.s * 0.55) * 0.05 + Math.sin(this.s * 1.31) * 0.03 : 0; this.pitch = -Math.atan2((a + b2 - c - d) / 2, 2 * F); this.roll = Math.atan2((a + c - b2 - d) / 2, 2 * W); this.group.position.set(x, y + bounce, z); this.group.rotation.set(this.pitch, yaw, this.roll, 'YXZ'); const S = this.solid; S.x = x; S.z = z; S.y0 = y - 0.5; S.y1 = y + this.M.H; S.ry = yaw; S.c = cs; S.s = sn; this.thing.pos.set(x, y, z); this.vel.set(sn * this.speed / K, 0, cs * this.speed / K); S.vx = this.vel.x; S.vz = this.vel.z; this.thing.vel.copy(this.vel); this.wheels.forEach(w => { w.rotation.x = this.s / (w.userData.r || 0.9); }); }
+    place() { const q = this.route.at(this.s), b = this.route.at(Math.max(0, this.s - this.L * 0.6)), yaw = Math.atan2(q.x - b.x || q.tx, q.z - b.z || q.tz); this.yaw = yaw; const x = (q.x + b.x) / 2 + Math.cos(yaw) * this.lat, z = (q.z + b.z) / 2 - Math.sin(yaw) * this.lat, sn = Math.sin(yaw), cs = Math.cos(yaw), h = (u, v) => { groundRefY = (this.pos.y || (q.y !== undefined ? q.y : -1e9)) + 2.2; if (q.y !== undefined) groundRefY = q.y + 1.5; const y = getTerrainHeight(x + sn * v + cs * u, z + cs * v - sn * u); groundRefY = -1e9; return y; }, F = this.L * 0.36, W = this.W * 0.4, a = h(W, F), b2 = h(-W, F), c = h(W, -F), d = h(-W, -F), y = (a + b2 + c + d) / 4; this.pos.set(x, y, z); const bounce = this.speed > 3 ? Math.sin(this.s * 0.55) * 0.05 + Math.sin(this.s * 1.31) * 0.03 : 0; this.pitch = -Math.atan2((a + b2 - c - d) / 2, 2 * F); this.roll = Math.atan2((a + c - b2 - d) / 2, 2 * W); this.group.position.set(x, y + bounce, z); this.group.rotation.set(this.pitch + (this.sagP || 0), yaw, this.roll + (this.sagR || 0), 'YXZ'); const S = this.solid; S.x = x; S.z = z; S.y0 = y - 0.5; S.y1 = y + this.M.H; S.ry = yaw; S.c = cs; S.s = sn; this.thing.pos.set(x, y, z); this.vel.set(sn * this.speed / K, 0, cs * this.speed / K); S.vx = this.vel.x; S.vz = this.vel.z; this.thing.vel.copy(this.vel); this.wheels.forEach(w => { w.rotation.x = this.s / (w.userData.r || 0.9); }); }
     step() {
       if (this.dead) { if (this.burn > 0) { this.burn -= DT; if (rnd() < 0.2) { spawnPuffs(this.pos.x + (rnd() - 0.5) * 4, this.pos.y + 1.5, this.pos.z + (rnd() - 0.5) * 4, 1, 'flame'); spawnPuffs(this.pos.x, this.pos.y + 3, this.pos.z, 1, 'bsmoke'); } } return; }
-      let w = this.halt ? 0 : typeof this.want === 'function' ? this.want(this) : this.want; if (this.blocked && this.blocked(this)) w = 0; const a = w > this.speed ? 9 : 26; this.speed += clamp(w - this.speed, -a * DT, a * DT); this.s += this.speed * DT; if (this.s >= this.route.len - 1) { this.s = this.route.len - 1; if (this.onEnd) { const f = this.onEnd; this.onEnd = null; f(this); } this.speed = 0; } this.place();
+      let w = this.halt ? 0 : typeof this.want === 'function' ? this.want(this) : this.want; w *= this.limp || 1; if (this.blocked && this.blocked(this)) w = 0; const a = w > this.speed ? 9 : 26; this.speed += clamp(w - this.speed, -a * DT, a * DT); this.s += this.speed * DT; if (this.s >= this.route.len - 1) { this.s = this.route.len - 1; if (this.onEnd) { const f = this.onEnd; this.onEnd = null; f(this); } this.speed = 0; } this.place();
       if (this.hp < this.max * 0.45 && rnd() < 0.05 + 0.1 * (1 - this.hp / this.max)) spawnPuffs(this.pos.x + Math.sin(this.yaw) * this.L * 0.4, this.pos.y + 2.4, this.pos.z + Math.cos(this.yaw) * this.L * 0.4, 1, this.hp < this.max * 0.2 ? 'flame' : 'bsmoke');
     }
     die(by) { this.alive = false; this.dead = true; this.burn = 14; this.hp = 0; const big = this.kind === 'fuel'; CAMP.boom(this.pos.x, this.pos.y + 1, this.pos.z, big ? 3 : 1.7, by, big ? 40 : 16); this.group.traverse(o => { if (o.isMesh && o.material === CAMP.propMat) { o.material = burntMat(); } }); this.group.rotation.z += 0.12; this.vel.set(0, 0, 0); this.speed = 0; this.solid.vx = this.solid.vz = 0; if (this.onDeath) this.onDeath(by, this); }
@@ -538,6 +544,7 @@
     for (const t of things) { if (!t.alive || t.noBar || !(t.team === 'us' || t.barUntil > simTime || t === CAMP.target)) continue; const d = t.pos.distanceTo(s.pos); if (d > 520) continue; _t.set(t.pos.x, t.pos.y + (t.barY || (t.isTruckThing ? 6 : 4)), t.pos.z); screenOf(_t, sc); if (!sc.on) continue; const w = 64; gx.fillStyle = 'rgba(12,8,4,0.75)'; gx.fillRect(sc.x - w / 2 - 1, sc.y - 1, w + 2, 7); gx.fillStyle = t.team === 'us' ? '#8fd17a' : '#e0563c'; gx.fillRect(sc.x - w / 2, sc.y, w * t.hp / t.max, 5); if (t.label) { gx.font = '700 11px "Courier New", monospace'; gx.textAlign = 'center'; gx.fillStyle = '#ffe9c4'; gx.fillText(t.label, sc.x, sc.y - 5); } }
     // the locked target: painted brackets, range, and the lead mark once you own the binoculars
     const lock = look.amt > 0.5 ? player.rearLock : player.lockDir, f = lock && lock === player.rearLock ? rearFoe : CAMP.target; if (f && foeOk(f)) { const p = foePos(f); _t.set(p.x, p.y + (f.isThing ? (f.aimY || 0) : 1), p.z); const d = _t.distanceTo(s.pos); screenOf(_t, sc); if (!sc.behind) { const q = clamp(900 / d * (f.bossScale || 1) * (f.isThing ? Math.max(1, (f.r || 2) * 0.55) : 1), 15, 70), c = lock ? '#ff5a36' : '#ffc45e'; gx.strokeStyle = 'rgba(15,8,3,0.6)'; for (const pass of [4.5, 2.2]) { gx.lineWidth = pass; if (pass < 3) gx.strokeStyle = c; gx.beginPath(); for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { gx.moveTo(sc.x + a * q, sc.y + b * q * 0.5); gx.lineTo(sc.x + a * q, sc.y + b * q); gx.lineTo(sc.x + a * q * 0.5, sc.y + b * q); } gx.stroke(); } gx.font = '700 12px "Courier New", monospace'; gx.textAlign = 'left'; gx.fillStyle = c; gx.lineWidth = 3; gx.strokeStyle = 'rgba(10,6,2,0.8)'; const nm = (f.isThing ? f.name : f.ai && f.ai.name) || (f.ai && f.ai.fly ? 'flyer' : 'clan rider'), tx = (up ? nm + ' ' : '') + Math.round(d * 0.7) + ' m'; gx.strokeText(tx, sc.x + q + 6, sc.y - q + 9); gx.fillText(tx, sc.x + q + 6, sc.y - q + 9); if (up && hud.lead && d < 420 && !lock) { screenOf(hud.lead, sc); if (sc.on) { gx.strokeStyle = '#ffe9a8'; gx.lineWidth = 1.8; gx.beginPath(); gx.arc(sc.x, sc.y, 7, 0, 7); gx.moveTo(sc.x + 1.5, sc.y); gx.arc(sc.x, sc.y, 1.5, 0, 7); gx.stroke(); } } } }
+    if (CAMP.aimLow && f && foeOk(f)) CAMP.tireMark(gx, f, lock, screenOf, sc); if (CAMP.rocketHud) CAMP.rocketHud(gx, W, H);
     // a marksman has you
     if (hud.sniperT > 0) { hud.sniperT -= dt; gx.font = '800 20px "Courier New", monospace'; gx.textAlign = 'center'; gx.fillStyle = Math.sin(sky.clock * 26) > 0 ? '#ff3b26' : '#ffb09a'; gx.lineWidth = 4; gx.strokeStyle = 'rgba(0,0,0,0.7)'; gx.strokeText('SWERVE', W / 2, H * 0.3); gx.fillText('SWERVE', W / 2, H * 0.3); }
     // where it hurt from
@@ -638,7 +645,7 @@
   // ---- hooks called by the main file
   CAMP.up = k => (profile.camp && profile.camp.up && profile.camp.up[k]) || 0;
   CAMP.step = () => {
-    while (laterQ.length) laterQ.shift()(); squad(); for (const t of trucks) t.step(); for (const g of gunners) stepGunner(g); if (CAMP.snipers) for (const n of CAMP.snipers) stepSniper(n); stepLoot(); stepTarget(); CAMP.radioTick(DT); if (run()) run().step();
+    while (laterQ.length) laterQ.shift()(); squad(); for (const t of trucks) t.step(); for (const g of gunners) stepGunner(g); if (CAMP.snipers) for (const n of CAMP.snipers) stepSniper(n); stepLoot(); if (CAMP.stepAimLow) CAMP.stepAimLow(); stepTarget(); if (CAMP.stepRockets) CAMP.stepRockets(); CAMP.radioTick(DT); if (run()) run().step();
     for (let i = beams.length - 1; i >= 0; i--) { const b = beams[i]; b.t -= DT; b.m.material.opacity = b.t / 0.22; if (b.t <= 0) { scene.remove(b.m); b.m.geometry.dispose(); b.m.material.dispose(); beams.splice(i, 1); } }
   };
   let lights = null, lightT = 0;
@@ -649,7 +656,7 @@
   }
   CAMP.worlds = () => { const l = []; if (run()) l.push(run().world); if (CAMP.levelWorld) l.push(CAMP.levelWorld); for (const id in CAMP.stands) l.push(CAMP.stands[id]); return l; };
   CAMP.frame = dt => {
-    CAMP.updateKit(); CAMP.syncObstacles(); if (CAMP.cut && !game.paused) runCut(dt); updateHotLights(dt); drawJets(); updateLoops(); if (game.paused && (game.workshop || CAMP.scene)) CAMP.radioTick(dt);
+    CAMP.updateKit(); CAMP.syncObstacles(); if (CAMP.cut && !game.paused) runCut(dt); updateHotLights(dt); drawJets(); if (CAMP.drawRockets) CAMP.drawRockets(); updateLoops(); if (game.paused && (game.workshop || CAMP.scene)) CAMP.radioTick(dt);
     if (shake.a > 0.003 && !game.paused) { shake.a *= Math.pow(0.02, dt); const k = shake.a * 0.9, t = sky.clock; camera.position.x += Math.sin(t * 61) * k * 0.5; camera.position.y += Math.sin(t * 73 + 1) * k * 0.6; camera.position.z += Math.cos(t * 57) * k * 0.5; }
     drawGlass(dt); const R = run(); if (R) { const c = $('c-clock'); if (R.clock) { const t = Math.max(0, R.clock.t), s = Math.floor(t % 60); c.classList.add('on'); c.classList.toggle('hot', t < 15); c.textContent = (R.clock.label ? R.clock.label + '  ' : '') + Math.floor(t / 60) + ':' + (s < 10 ? '0' : '') + s; } else c.classList.remove('on'); const b = R.bossR; if (b) { const h = b.isThing || b.isTruck ? b.hp / b.max : b.health / b.maxHealth; $('c-boss-fill').style.width = Math.max(0, h * 100) + '%'; if (h <= 0) R.boss(null); } }
     if (CAMP.uiFrame) CAMP.uiFrame(dt);

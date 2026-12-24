@@ -1,4 +1,4 @@
-<!-- MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.6.2.html | Version 4.6.2 | Built 2026-12-24 08:46 EST (America/New_York) | Author: James Bjarne Kilgus | needs Dirtbike3D_v4.6.2.js, plus the music and sound folders, next to it -->
+<!-- MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.6.3.html | Version 4.6.3 | Built 2026-12-24 09:07 EST (America/New_York) | Author: James Bjarne Kilgus | needs Dirtbike3D_v4.6.3.js, plus the music and sound folders, next to it -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -499,8 +499,8 @@
     }
   </style>
   <!-- The story campaign, the title screen and the garage wear the 1970s look in this file -->
-  <link rel="stylesheet" href="campaign/campaign.css?v=4.6.2">
-  <link rel="stylesheet" href="diagnostics/diagnostics.css?v=4.6.2">
+  <link rel="stylesheet" href="campaign/campaign.css?v=4.6.3">
+  <link rel="stylesheet" href="diagnostics/diagnostics.css?v=4.6.3">
 
   <!-- Three.js r128 exposes a global THREE used by Dirtbike3D.js -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -757,6 +757,10 @@
         <label class="check-row"><input type="checkbox" id="bs-gun3"> Gun 3 (rear, hold look-behind to fire) <select id="bs-cal3"><option value="w762">7.62x39 Full-Auto</option><option value="mm9">9mm Full-Auto</option><option value="pistol">9mm Semi-Auto</option></select></label>
         <label class="check-row"><input type="checkbox" id="bs-gunlink" checked> Link guns (fire together)</label>
       </div>
+      <div class="opt-group">
+        <div class="opt-title">Rockets</div>
+        <label class="check-row"><input type="checkbox" id="bs-rockets" checked> Whistlers (three in a row, straight ahead)</label>
+      </div>
       <p>The same sliders as the Bike Setup panel. Power above 200% beyond what the tyres can hold makes the rear wheel spin.</p>
       <button class="page-back">BACK</button>
     </div>
@@ -942,7 +946,7 @@
       </div>
     </div>
     <button id="title-full" title="Fullscreen">&#x26F6; FULLSCREEN</button>
-    <div id="title-foot"><span>&copy; MOTO HUNTER</span><span id="title-hint">PRESS ANY KEY</span><span><b id="title-version">v4.6.2</b> &bull; 1 PLAYER</span></div>
+    <div id="title-foot"><span>&copy; MOTO HUNTER</span><span id="title-hint">PRESS ANY KEY</span><span><b id="title-version">v4.6.3</b> &bull; 1 PLAYER</span></div>
   </div>
 
   <!-- Level select: 4 tiles per page -->
@@ -983,21 +987,24 @@
     <div id="t-fire">FIRE</div>
     <div id="t-jet" class="c-t">JET</div>
     <div id="t-tgt" class="c-t">LOCK</div>
+    <div id="t-rkt" class="c-t">ROCKET</div>
     <div id="t-throttle"><span class="t-lab t-lab-gas">GAS</span><span class="t-lab t-lab-brake">BRAKE</span><div id="t-thr-line"></div><div id="t-thr-fill"></div><div id="t-thr-knob"></div></div>
   </div>
   <div id="t-rotate"><div>&#x21BB;</div>Turn your phone sideways to ride</div>
 
-  <script src="diagnostics/blackbox.js?v=4.6.2" defer></script>
-  <script src="Dirtbike3D_v4.6.2.js" defer></script>
-  <script src="campaign/kit.js?v=4.6.2" defer></script>
-  <script src="campaign/engine.js?v=4.6.2" defer></script>
-  <script src="campaign/props.js?v=4.6.2" defer></script>
-  <script src="campaign/maps.js?v=4.6.2" defer></script>
-  <script src="campaign/missions.js?v=4.6.2" defer></script>
-  <script src="campaign/ui.js?v=4.6.2" defer></script>
-  <script src="diagnostics/diagnostics.js?v=4.6.2" defer></script>
-  <script src="diagnostics/checkup.js?v=4.6.2" defer></script>
-  <script src="diagnostics/capture.js?v=4.6.2" defer></script>
-  <script src="diagnostics/playlog.js?v=4.6.2" defer></script>
+  <script src="diagnostics/blackbox.js?v=4.6.3" defer></script>
+  <script src="Dirtbike3D_v4.6.3.js" defer></script>
+  <script src="campaign/kit.js?v=4.6.3" defer></script>
+  <script src="campaign/engine.js?v=4.6.3" defer></script>
+  <script src="campaign/props.js?v=4.6.3" defer></script>
+  <script src="campaign/maps.js?v=4.6.3" defer></script>
+  <script src="campaign/missions.js?v=4.6.3" defer></script>
+  <script src="campaign/ui.js?v=4.6.3" defer></script>
+  <script src="weapons/tires.js?v=4.6.3" defer></script>
+  <script src="weapons/rockets.js?v=4.6.3" defer></script>
+  <script src="diagnostics/diagnostics.js?v=4.6.3" defer></script>
+  <script src="diagnostics/checkup.js?v=4.6.3" defer></script>
+  <script src="diagnostics/capture.js?v=4.6.3" defer></script>
+  <script src="diagnostics/playlog.js?v=4.6.3" defer></script>
 </body>
 </html>

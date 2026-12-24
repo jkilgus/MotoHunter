@@ -2,6 +2,13 @@ MOTO HUNTER - CHANGE LOG
 Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
+v4.6.3
+- New: tires can be shot out. Every enemy bike has two and every enemy truck four or more. A bike on a flat is slower and weaves with sparks flying off the rim, a front tire that blows at speed throws the rider off, and a truck loses some speed with every tire. Bosses keep going on theirs, just slower. Your own tires, and your friends', can't be shot out.
+- Hold the target button (F, B on a controller, LOCK on a phone) and the aim assist goes for the tires of your target; hold it again to go back to the rider. While a rise in the ground hides the tires, it aims at the rider as usual.
+- New weapon: Whistler rockets. One press fires three, one after another, and each flies dead straight the way the bike was pointing. They don't steer, so you aim with the bike. The rack on the left of the bike holds four loads and refills by itself; the little rockets beside the health bar show what is left.
+- Rockets are T on the keyboard and a ROCKET button on a phone. On a controller RB does both: it punches when an enemy is close enough, and fires rockets when nobody is. You can also give them a button of their own on the Controls page.
+- In the story, Rosie sells the Whistlers for 90 scrap after the first job. On a free ride they are on the bike from the start (Bike Setup has a box to take them off).
+
 v4.6.2
 - The rear gun has aim assist now, just like the front gun: with an enemy near its sights behind you, the shots lead them and converge on them. It works while you look behind, when you fire it blind with its own key, and for a pistol fired back over the shoulder. In a mission it finds whoever is chasing you by itself, even while your lock is on somebody in front.
 - The brackets round a target behind you turn red when the assist has them, the same as in front.
