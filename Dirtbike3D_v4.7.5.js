@@ -4241,6 +4241,20 @@ function placeRider(rider, x, z, yaw = 0) {
 let camPos;   // smoothed chase-camera position
 let camBase = null;   // where the bike was at the last camera update (the camera moves along with the bike, so speed never stretches the follow distance)
 let camLook;  // smoothed chase-camera look target
+let camOccScale = 1;  // how much of the chase distance is clear of walls (1 = all of it); drops at once when something blocks the view, eases back out
+const CAM_OCC = { margin: 1.6, floor: 4.2, recover: 0.07 };    // how far to stop short of a wall, the closest it will ever sit to the bike (so the bike always stays fully in frame), and how fast it eases back out
+// How much of the way from the bike to the ideal camera spot is clear of walls and big rocks (1 = all clear). Casts a flat ray through the obstacle grid.
+function cameraClearFrac(bx, bz, cx, cz, yLo, yHi) {
+  const dx = cx - bx, dz = cz - bz, L = Math.hypot(dx, dz);
+  if (L < 0.6) return 1;
+  const hx = dx / L, hz = dz / L, grid = obsGrid(), g = OBS_GRID.cell, seen = new Set();
+  let free = L;
+  for (let gx = Math.floor(Math.min(bx, cx) / g); gx <= Math.floor(Math.max(bx, cx) / g); gx++) for (let gz = Math.floor(Math.min(bz, cz) / g); gz <= Math.floor(Math.max(bz, cz) / g); gz++) {
+    const a = grid.get(gx + ',' + gz); if (!a) continue;
+    for (const o of a) { if (seen.has(o) || o.y1 <= yLo || o.y0 >= yHi) continue; seen.add(o); const d = rayHitDist(o, bx, bz, hx, hz, CAM_OCC.margin, L); if (d < free) free = d; }
+  }
+  return free >= L ? 1 : clamp(Math.max(free, CAM_OCC.floor) / L, 0, 1);
+}
 
 // Debug console (bottom left, debug mode only): every mission event with the mission clock and where the player is on the road
 const dbgLines = [];
@@ -7586,6 +7600,7 @@ function updateCrosshair() {
 // Drag the camera round the bike with the left mouse button; it stays where you leave it until the camera-distance key re-centers it.
 // That key cycles close / medium / far follow distances (and when the camera has been dragged off centre, the first press just re-centers it).
 const _camX = new THREE.Vector3(1, 0, 0);
+const _camLookPt = new THREE.Vector3(), _camReach = new THREE.Vector3();
 const camOrbit = { yaw: 0, pitch: 0 };
 const CAM_DISTS = [{ name: 'Close', k: 0.6 }, { name: 'Medium', k: 1 }, { name: 'Far', k: 1.7 }];
 let camDistIdx = 1;
@@ -7601,7 +7616,7 @@ function setModeFov(mode, deg) {
   if (el) el.value = v; if (out) out.innerHTML = Math.round(v) + '&deg;';
   applyFov();
 }
-function defaultCamera() { camDistIdx = 1; camOrbit.yaw = 0; camOrbit.pitch = 0; if (viewMode) setViewMode(0); }   // every level starts on the medium chase camera
+function defaultCamera() { camDistIdx = 1; camOrbit.yaw = 0; camOrbit.pitch = 0; camOccScale = 1; if (viewMode) setViewMode(0); }   // every level starts on the medium chase camera
 function cycleCamDist() {
   if (viewMode) { setViewMode(0); return; }       // from first person, V goes straight back to the chase camera
   if (Math.abs(camOrbit.yaw) > 0.01 || Math.abs(camOrbit.pitch) > 0.01) { camOrbit.yaw = 0; camOrbit.pitch = 0; showCamNote('Camera re-centered'); return; }
@@ -7751,7 +7766,18 @@ function updateChaseCamera(forward) {
   const minCamHeight = getTerrainHeight(idealCamPos.x, idealCamPos.z) + cfg.minHeightAboveGround;
   if (idealCamPos.y < minCamHeight) idealCamPos.y = minCamHeight;
 
+  // Keep the bike in sight: if a wall or rock is between the camera and the bike, bring the camera in front of it, then ease it back out once the way is clear.
+  const lookPoint = _camLookPt.copy(state.pos); lookPoint.y += cfg.lookHeight;
+  const rawClear = cameraClearFrac(lookPoint.x, lookPoint.z, idealCamPos.x, idealCamPos.z, Math.min(lookPoint.y, idealCamPos.y), Math.max(lookPoint.y, idealCamPos.y));
+  camOccScale = rawClear < camOccScale ? rawClear : camOccScale + (rawClear - camOccScale) * gainPerStep(CAM_OCC.recover);     // pull in at once, ease back out
+  if (camOccScale < 0.999) idealCamPos.lerpVectors(lookPoint, idealCamPos, camOccScale);
+
   if (camSnap) camPos.copy(idealCamPos); else camPos.lerp(idealCamPos, gainPerStep(cfg.positionLerp));
+  // while a wall is in the way, don't let the smoothing lag the camera back out through it (only then: otherwise the ordinary follow is untouched)
+  if (camOccScale < 0.999) {
+    const reach = _camReach.subVectors(camPos, lookPoint), maxReach = idealCamPos.distanceTo(lookPoint);
+    if (reach.length() > maxReach + 0.05) { reach.setLength(maxReach); camPos.copy(lookPoint).add(reach); }
+  }
   camera.position.copy(camPos);
 
   const idealLook = state.pos.clone()

@@ -3,6 +3,7 @@ Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
 v4.7.5
+- The chase camera keeps your bike in view. When a wall, a building or a rock gets between the camera and the bike, the camera slips in front of it so you never lose sight of yourself, then eases back out once the way is clear. Out in the open the camera behaves exactly as before.
 - The check-up no longer reports a phantom bump in the road where Snowline Pass crosses the gorge. You cross there on the timber bridge, which is a separate thing the road scan doesn't follow, so the cut below it was never a road fault.
 
 v4.7.4
