@@ -1,4 +1,4 @@
-// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.5.9.js | Version 4.5.9 | Built 2026-12-24 07:43 EST (America/New_York) | Author: James Bjarne Kilgus
+// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.6.0.js | Version 4.6.0 | Built 2026-12-24 08:23 EST (America/New_York) | Author: James Bjarne Kilgus
 /* ============================================================================
    3D DIRTBIKE HILLS
 
@@ -88,7 +88,7 @@ const MANUAL_SHIFT_COOLDOWN = 45;  // physics steps
 const CAMP = { obstacles: [], obsVersion: 0 };
 const BOT = { on: false, controls: null, god: false, auto: null, log: [] };
 function botEvent(type, msg) { if (!BOT.on) return; BOT.log.push({ t: Math.round(simTime * 100) / 100, type, msg }); if (BOT.log.length > 3000) BOT.log.shift(); }   // the bot's event log (does nothing in normal play)   // the test interface, see the BOT INTERFACE section near the end
-const GAME_VERSION = '4.5.9';        // shown on the title screen (see the version rule at the top of this file)
+const GAME_VERSION = '4.6.0';        // shown on the title screen (see the version rule at the top of this file)
 const GRAVITY = 0.34;
 const BIKE_MASS = 2.5;             // heavier = engine/brake/drag forces change speed more slowly (more momentum feel)
 const DRIVE_FORCE = 0.22;          // wheel push per step in top gear at peak torque (shorter gears multiply it)
@@ -8634,6 +8634,7 @@ function spawnBullet(rider, gi, lag = 0, rear = false) {
   const a = (hashUnit(id * 1.37) - 0.5) * 2 * sp, b = (hashUnit(id * 2.91 + 5) - 0.5) * 2 * sp;
   if (rider.aimDir) _gunV.set(rider.aimDir.x + a, rider.aimDir.y + b, rider.aimDir.z).normalize();      // enemy riders aim at where you will be
   else if (rider.lockDir && gi !== 2 && !rear) _gunV.set(rider.lockDir.x + a, rider.lockDir.y + b, rider.lockDir.z).normalize();   // a locked target near the sights: the guns converge on it
+  else if (rider.rearLock && (gi === 2 || rear)) _gunV.set(rider.rearLock.x + a, rider.rearLock.y + b, rider.rearLock.z).normalize();   // and the same for the rear gun with a target behind you
   else _gunV.set(a, b, gi === 2 || rear ? -1 : 1).normalize().applyEuler(_gunEuler);
   const k = bulletWorldScale;
   let cal = rider.gunCal[gi] || CALIBERS.w762;

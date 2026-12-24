@@ -2,6 +2,10 @@ MOTO HUNTER - CHANGE LOG
 Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
+v4.6.0
+- The rear gun has aim assist now, just like the front gun: with an enemy near its sights behind you, the shots lead them and converge on them. It works while you look behind, when you fire it blind with its own key, and for a pistol fired back over the shoulder. In a mission it finds whoever is chasing you by itself, even while your lock is on somebody in front.
+- The brackets round a target behind you turn red when the assist has them, the same as in front.
+
 v4.5.9
 - The Giant Tree's ramp is built of real weathered boards now: photographed wood with bumps that catch the light, every board different, a pale worn riding line, damp patches, moss along the trunk, a timber along the open edge, and log ends and braces holding it up. The exit roads match, and the trunk has proper bark up close.
 - Steering with a stick (controller or touch) is much gentler near the middle, most of all above 60 mph, so small corrections stay small. All the way over is still a full turn.
