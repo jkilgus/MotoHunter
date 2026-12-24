@@ -1,6 +1,6 @@
 # Moto Hunter
 
-A 3D dirt bike game that runs in your web browser. Ride through big open hills on a 125cc or 80cc bike, jump, fly a hang glider, and fight armed AI riders. In **Story**, you ride for a small garage in Saltwell and take the roads back from the Cat Slash clan, over ten missions. **Just Ride** lets you explore freely in one click.
+A 3D dirt bike game that runs in your web browser. Ride through big open hills on one of four bikes, from an 80cc to a 450cc four-stroke, jump, fly a hang glider, and fight armed AI riders. In **Story**, you ride for a small garage in Saltwell and take the roads back from the Cat Slash clan, over ten missions. **Just Ride** lets you explore freely in one click.
 
 ## ▶ Play
 

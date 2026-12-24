@@ -649,8 +649,9 @@
     <div id="ms-panel">
       <h1>THE BIKE</h1>
       <h3>BIKE</h3>
-      <div class="ms-bike"><button class="ms-arrow" disabled title="Locked">&#9664;</button><canvas id="ms-thumb" width="336" height="168"></canvas><button class="ms-arrow" id="ms-next" disabled title="Locked">&#9654;</button></div>
-      <div class="ms-name">80cc 4-Stroke</div>
+      <div class="ms-bike"><button class="ms-arrow" id="ms-prev" disabled title="Previous bike">&#9664;</button><canvas id="ms-thumb" width="336" height="168"></canvas><button class="ms-arrow" id="ms-next" disabled title="Next bike">&#9654;</button></div>
+      <div class="ms-name" id="ms-bike-name">80cc 4-Stroke</div>
+      <div class="ms-ridenote" id="ms-bike-note"></div>
       <h3>GUNS</h3>
       <div class="ms-row" id="ms-gun1-row"><label class="ms-glab"><input type="checkbox" id="ms-gun1" checked> <span id="ms-gun1-text">Gun 1 &mdash; 9mm Semi-Auto</span></label><select class="ms-wsel" id="ms-w1" hidden><option value="mg">Machine gun</option><option value="rocket">Fire and Forget</option></select></div>
       <div class="ms-row locked" id="ms-gun2-row"><label class="ms-glab"><input type="checkbox" id="ms-gun2" disabled> <span id="ms-gun2-text">Gun 2 &mdash; Forward (locked)</span></label><select class="ms-wsel" id="ms-w2" hidden><option value="mg">Machine gun</option><option value="rocket">Fire and Forget</option></select></div>
@@ -746,6 +747,8 @@
         <div class="opt-title">Bike</div>
         <label class="check-row"><input type="checkbox" id="bs-bike-b125" checked> 125cc 2-Stroke</label>
         <label class="check-row"><input type="checkbox" id="bs-bike-b80"> 80cc 4-Stroke</label>
+        <label class="check-row"><input type="checkbox" id="bs-bike-b250"> 250cc 4-Stroke (heavy, pulls hard uphill)</label>
+        <label class="check-row"><input type="checkbox" id="bs-bike-b450"> 450cc 4-Stroke (heavier still)</label>
       </div>
       <div class="opt-group">
         <div class="opt-title">Jacket</div>
