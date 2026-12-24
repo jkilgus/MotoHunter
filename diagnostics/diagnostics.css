@@ -42,6 +42,9 @@ body.touch-on #diag-readout { top: 62px; }
 .db-done table { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; } .db-done th { font-size: 13px; font-weight: 400; color: #cdbb92; }
 .db-done th, .db-done td { padding: 5px 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid rgba(239, 224, 189, 0.16); } .db-done th:nth-child(2), .db-done td:nth-child(2) { text-align: left; white-space: normal; }
 .db-done td img { display: block; width: 96px; height: 54px; object-fit: cover; } .db-done em { color: #ff8a6a; font-style: normal; }
+.db-sum { font-size: 20px; } .db-sum b { font-size: 30px; color: #fff4d8; }
+.db-done .db-t { margin-bottom: 6px; } .db-done .db-t th:first-child, .db-done .db-t td:first-child { text-align: left; white-space: normal; } .db-done .db-t th:nth-child(2), .db-done .db-t td:nth-child(2) { text-align: right; }
+.db-find { margin: 0; padding: 0; list-style: none; } .db-find li { padding: 10px 0; border-top: 1px solid rgba(239, 224, 189, 0.16); line-height: 1.45; } .db-find b { color: #fff4d8; } .db-find span { display: block; font-size: 14px; color: #d9c9a4; overflow-wrap: anywhere; } .db-find img { width: min(320px, 100%); margin: 8px 10px 0 0; }
 .db-cost { display: grid; grid-template-columns: minmax(120px, 250px) 1fr 80px; gap: 7px 12px; align-items: center; font-size: 15px; font-variant-numeric: tabular-nums; } .db-cost i { height: 12px; background: rgba(0, 0, 0, 0.35); } .db-cost u { display: block; height: 100%; background: #e0a83e; } .db-cost b { text-align: right; }
 .db-acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
 .db-acts button { padding: 11px 18px; border: 0; border-radius: 4px; cursor: pointer; font: 900 15px var(--slab, sans-serif); letter-spacing: 1px; color: #efe0bd; background: #4a3524; } .db-acts button:hover { background: #654a33; } .db-acts #db-copy { background: #a3342a; } .db-acts #db-copy:hover { background: #c2473a; }
