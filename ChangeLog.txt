@@ -2,6 +2,10 @@ MOTO HUNTER - CHANGE LOG
 Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
+v4.6.5
+- The voices take their time now. There is a real pause after every sentence and exclamation, a longer one where a line trails off, and a short breath at commas. The Lynx and Sable take longer ones; Fuse and the clan hurry.
+- Everybody on the radio talks more like the outskirts: "They've got Pike! Stay on 'em!" instead of "They have Pike! Stay on them!". The captions say the same words.
+
 v4.6.3
 - Your rear tyre can lose its grip now. Cornering, gas and brake all share what it can hold. A hard corner holds by itself, and so does a hard corner with half throttle. Add more gas and the back end steps out, and it stays out until you ease off or straighten up. So how far you pull the trigger matters: just under the edge is the fastest way round, and past it you slide, turn sharper and lose a little speed.
 - Power turns: crawl, turn hard and open the throttle all the way, and the rear wheel spins and swings the bike round. A half turn takes about half the time it did.
