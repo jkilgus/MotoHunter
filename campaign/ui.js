@@ -62,7 +62,7 @@
     { k: 'tires', name: 'Knobbly tires', max: 2, cost: [70, 130], what: ['More bite in dirt, snow and corners', 'Paddle knobs. They sing on tarmac'] },
     { k: 'engine', name: 'Engine work', max: 2, cost: [90, 170], what: ['Ported and polished: pulls harder', 'Big-bore kit out of a crop duster'] },
     { k: 'guns', name: '7.62 barrels', max: 1, cost: [150], need: () => profile.mg, lock: 'Needs machine guns', what: ['Bigger slugs, bigger holes'] },
-    { k: 'bike', name: '125cc two-stroke', max: 1, cost: [220], need: () => profile.progress >= 4, lock: 'After Tree Fort', what: ['Rosie has been hiding it under a tarp'] },
+    { k: 'bike', name: '125cc two-stroke', max: 1, cost: [220], need: () => profile.progress >= 3, lock: 'Comes with Night Haul', what: ['Rosie has been hiding it under a tarp'] },
     { k: 'jet', name: 'Second turbine', min: 1, max: 2, cost: [0, 160], need: () => camp().up.jet >= 1, lock: 'Salvage a turbine first', what: ['', 'Fuse: "Two is safer than one. Probably."'] },
     { k: 'cool', name: 'Turbine cooling', max: 2, cost: [60, 110], need: () => camp().up.jet >= 1, lock: 'Salvage a turbine first', what: ['A radiator and some hope: longer burns', 'Garden-hose injection'] },
   ];

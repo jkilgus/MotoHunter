@@ -3,6 +3,7 @@ Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
 v4.6.8
+- The 125 is yours before the big climb now: Rosie gives it to you after Night Haul, for free. It used to cost 220 scrap and only went on sale after Tree Fort. The ride up the Giant Tree takes a bit over half as long on it. If you already finished Night Haul, it is in your garage.
 - Your glider turns much harder. Up to about half stick it flies as it always did. With the stick all the way over, a half turn takes 4 seconds instead of 6.6. Pull back in the turn as well (stick back, or S) and it takes 2.5, but that costs speed. On the keyboard the wing banks quicker too.
 - The Giant Tree's air fight can be won now. Two flyers go for you at a time while the others circle wide with their guns quiet, and then they trade places. They fly a little slower and turn a little wider than before.
 - In that fight nobody dodges for ever: after a few seconds of jinking a flyer straightens out for a moment. That is your shot.
