@@ -1,8 +1,8 @@
 // MOTO HUNTER - story campaign, part 1 of 6: the prop kit (loaded after the main game file)
 /* ============================================================================
    Everything built for the campaign (sheds, trucks, bridges, fences, towers...) is made from simple parts merged into one mesh per
-   cluster, so a whole town is a handful of draw calls. Surfaces are drawn by a shader, not by image files, so the game still works
-   opened straight from disk: every vertex carries a "material number" and its place on the surface in world units.
+   cluster, so a whole town is a handful of draw calls. Surfaces are drawn by a shader, with photos on top once they have
+   loaded (they can't be when the game is opened straight from disk): every vertex carries a "material number" and its place on the surface in world units.
 
      const k = new CAMP.Kit();                     collects parts
      k.box(x, y, z, w, h, d, colour, MAT.plank)    centre x/z, bottom y
@@ -14,27 +14,65 @@
   const MAT = { plain: 0, plank: 1, tin: 2, concrete: 3, cloth: 4, paint: 5, stone: 6, rock: 7, bark: 8, mesh: 9, lamp: 10, rubber: 11, snow: 12, brick: 13, shingle: 14, tar: 15, glass: 16, leaf: 17 };
   const NIGHT = { value: 0 }, CLOCK = { value: 0 };
 
+
+  // The photographed look of a surface (see "Surface photos" in the main file): which photo, how big, and what the years on the road did to it.
+  // Rust runs, paint flakes off, boards bleach and mud sticks. Nobody here owns a scrub brush. The drawn look below it is used until the photos are there.
+  const PHOTO = `
+            int L = 12; float S = 3.0, bump = 1.0; vec2 q = uv; vec3 wn = normalize(cross(dFdx(vLoc), dFdy(vLoc))); float flatUp = abs(wn.y);
+            vec2 wt = abs(vec2(wn.z, wn.x)), wd = wt.x > 2.4 * wt.y ? vec2(1.0, 0.0) : wt.y > 2.4 * wt.x ? vec2(0.0, 1.0) : wn.x * wn.z > 0.0 ? vec2(0.707, -0.707) : vec2(0.707);
+            vec2 wq = flatUp > 0.6 ? vLoc.xz + 5.0 : vec2(dot(vLoc.xz, wd), vLoc.y); vec2 wdx = dFdx(wq), wdy = dFdy(wq);                 // the same spot in the world, so stains run across parts
+            float n1 = fb(wq * vec2(0.55, flatUp > 0.6 ? 0.55 : 0.16) + 3.0), n2 = fb(wq * 0.9 + 17.0);                              // streaks down a wall, blotches
+            if (id == 1.0) { L = 0; S = 4.42; float b = floor(uv.y / 0.34); q = vec2(uv.x + ph(vec2(b, 3.0)) * 37.0, uv.y + floor(ph(vec2(b, 9.0)) * 13.0) * 0.34); }
+            else if (id == 2.0) { L = 1; S = 3.4; bump = 1.3; } else if (id == 3.0) { L = 4; S = 5.0; } else if (id == 4.0) { L = 16; S = 0.95; bump = 0.8; }
+            else if (id == 5.0) { L = 3; S = 2.3; bump = 0.7; } else if (id == 6.0) { L = 5; S = 3.4; bump = 1.4; } else if (id == 7.0) { L = 6; S = 5.0; bump = 1.6; }
+            else if (id == 8.0) { L = 7; S = 2.2; bump = 1.5; } else if (id == 13.0) { L = 8; S = 4.0; } else if (id == 14.0) { L = 9; S = 8.0; bump = 1.4; } else if (id == 15.0) { L = 10; S = 6.5; q = uv.yx; }
+            else if (id == 0.0) { L = 11; S = 0.7; bump = 0.3; } else { S = 1.3; }
+            vec2 du = dFdx(uv), dv = dFdy(uv); if (id == 5.0) { q = wq; du = wdx; dv = wdy; }                     // (sheet metal has round ends and corners: no stretching there)
+            vec2 dx = du / S, dy = dv / S; if (id == 15.0) { dx = dx.yx; dy = dy.yx; } q /= S; vec3 T = surfWear(L, q, dx, dy);
+            // (two layers of asphalt, so the same crack never comes back every few yards)
+            if (id == 15.0) T = mix(T, surfWear(L, q * vec2(1.0, -1.0) + vec2(0.37, 0.21), dx, dy), smoothstep(0.42, 0.58, fb(uv * vec2(0.11, 0.3) + 5.0))); float lum = dot(T, vec3(0.333)); vec3 paint = c;
+            float dirt = smoothstep(0.52, 0.80, n2 * 0.65 + n1 * 0.35) * (id == 15.0 || id == 7.0 || id == 8.0 ? 0.25 : 0.55); vec3 mud = vec3(0.0), rust = vec3(0.0);
+            if (dirt > 0.0 || id == 11.0) mud = surfPhoto(12, wq / 3.1, wdx / 3.1, wdy / 3.1) * vec3(1.35, 1.2, 1.0); if (id == 2.0 || id == 5.0) rust = surfPhoto(2, wq / 2.6, wdx / 2.6, wdy / 2.6) * vec3(1.15, 1.05, 1.0);
+            gRough = 0.92;
+            if (id == 1.0) {                                                                    // boards: any paint on them is flaking off
+              float tone = ph(vec2(floor(uv.y / 0.34), 5.0)), sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)), lit = max(c.r, max(c.g, c.b)); float painted = smoothstep(0.42, 0.62, lit);
+              vec3 bare = SURF_MEAN[0] * T * 1.55 * (0.75 + 0.5 * tone); c *= mix(vec3(1.0), T, mix(0.95, 0.6, painted)) * (0.82 + 0.34 * tone);
+              float flake = painted * smoothstep(0.50, 0.62, n1 * 0.55 + n2 * 0.25 + (1.0 - min(lum, 1.4)) * 0.35 + tone * 0.14); c = mix(c, bare, flake * 0.9);
+            } else if (id == 2.0) {                                                             // tin sheets: rust from the nails and the edges down
+              float ru = smoothstep(0.47, 0.66, n1 * 0.7 + n2 * 0.3 + (1.0 - lum) * 0.16); c = mix(c * T, rust * (0.55 + 0.5 * lum), ru * 0.92); gRough = mix(0.66, 0.95, ru); gMetal = 0.2 * (1.0 - ru);
+            } else if (id == 5.0) {                                                             // painted metal: the photo's rust comes through where it is worst
+              vec3 P = T * SURF_MEAN[3]; float bad = 1.0 - smoothstep(0.18, 0.52, P.b), ru = bad * smoothstep(0.40, 0.60, n1 * 0.45 + n2 * 0.55); c = c * mix(1.0, clamp(P.b * 1.6, 0.45, 1.15), 0.55);
+              c = mix(c, P * vec3(0.72, 0.62, 0.7), ru); c = mix(c, rust * 0.8, 0.5 * smoothstep(0.56, 0.74, n1)); gRough = mix(0.45, 0.95, max(ru, 0.4 * n2)); gMetal = 0.15 * (1.0 - ru);
+            } else if (id == 15.0) { c *= mix(vec3(1.0), T, 1.0) * (0.86 + 0.3 * n2); } else if (id == 0.0) { c *= mix(vec3(1.0), T, 0.5); } else if (id == 11.0) { c = mix(c * (0.7 + 0.4 * lum), mud * 0.7, 0.45 * smoothstep(0.42, 0.7, n2)); }
+            else c *= mix(vec3(1.0), T, 0.92);
+            c = mix(c, mud * (0.45 + 0.75 * dot(paint, vec3(0.333))), dirt); c *= 0.94;
+            if (px < 0.25) { gSlope = surfSlope(L, q, dx, dy) * bump * (1.0 - smoothstep(0.1, 0.25, px)) * (1.0 - 0.6 * dirt); gDx = dx; gDy = dy; }`;
+
   // ---- The one material all the props share --------------------------------------------------------
   function makePropMaterial(opts = {}) {
     const m = new THREE.MeshStandardMaterial(Object.assign({ vertexColors: true, roughness: 0.88, metalness: 0.0, side: THREE.DoubleSide }, opts));
     m.onBeforeCompile = sh => {
-      sh.uniforms.uNight = NIGHT; sh.uniforms.uClock = CLOCK;
+      if (SURF_OK) Object.assign(sh.uniforms, surf); sh.uniforms.uNight = NIGHT; sh.uniforms.uClock = CLOCK;
+      // vLoc is the place on the thing itself, not in the world, so the dirt on a truck drives along with it
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aPat; varying vec4 vPat; varying vec3 vLoc;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPat = aPat; vLoc = (modelMatrix * vec4(position, 1.0)).xyz;');
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPat = aPat; vLoc = position;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
         varying vec4 vPat; varying vec3 vLoc; uniform float uNight; uniform float uClock;
         float ph(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
         float pn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(ph(i), ph(i + vec2(1.0, 0.0)), f.x), mix(ph(i + vec2(0.0, 1.0)), ph(i + vec2(1.0, 1.0)), f.x), f.y); }
         float fb(vec2 p) { return pn(p) * 0.55 + pn(p * 2.3 + 7.1) * 0.3 + pn(p * 5.1 - 3.7) * 0.15; }
         float seam(float x, float w, float px) { float d = abs(fract(x) - 0.5); return 1.0 - smoothstep(0.5 - w - px, 0.5 - w + px * 0.2, d); }
-        float gRough = 0.88; float gMetal = 0.0; vec3 gGlow = vec3(0.0);`)
+        float gRough = 0.88; float gMetal = 0.0; vec3 gGlow = vec3(0.0); vec2 gSlope = vec2(0.0), gDx = vec2(0.0), gDy = vec2(0.0);
+        ${SURF_OK ? SURF_GLSL : 'const float uSurfOn = 0.0;'}`)
         .replace('#include <color_fragment>', `#include <color_fragment>
         {
           float id = floor(vPat.x + 0.5); vec2 uv = vPat.yz; float glow = vPat.w;
           vec2 fw = fwidth(uv); float px = max(fw.x, fw.y); float near = 1.0 - smoothstep(0.12, 0.7, px);
           vec3 c = diffuseColor.rgb; float big = fb(uv * 0.35 + vLoc.xz * 0.02);
           c *= 0.86 + 0.28 * big;                                                              // broad staining on everything
-          if (id == 1.0) {                                                                    // planks: boards with grain, gaps and the odd knot
+          if (uSurfOn > 0.5 && id != 9.0 && id != 10.0 && id != 16.0 && id != 17.0 && id != 12.0) {
+${SURF_OK ? PHOTO : ''}
+          } else if (id == 1.0) {                                                                    // planks: boards with grain, gaps and the odd knot
             float b = uv.y / 0.34, bi = floor(b); float tone = ph(vec2(bi, 3.0)); c *= 0.8 + 0.34 * tone;
             float grain = pn(vec2(uv.x * 0.9 + tone * 9.0, uv.y * 16.0)); c *= 1.0 - 0.22 * grain * near;
             c *= 1.0 - 0.7 * (1.0 - seam(b, 0.045, px / 0.34)) * mix(0.45, 1.0, near);
@@ -67,6 +105,7 @@
           if (id != 10.0 && id != 16.0 && glow > 0.0) gGlow = c * glow;
           diffuseColor.rgb = c;
         }`)
+        .replace('#include <normal_fragment_maps>', SURF_OK ? '#include <normal_fragment_maps>\nif (gDx != vec2(0.0) || gDy != vec2(0.0)) normal = surfTilt(-vViewPosition, normal, gSlope, gDx, gDy, faceDirection);' : '#include <normal_fragment_maps>')
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRough;')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = gMetal;')
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += gGlow;');
@@ -124,13 +163,13 @@
     cyl(x, y, z, r0, r1, h, seg, col, mat = 0, o = {}) {
       const go = () => {
         const ring = (r, yy) => { const a = []; for (let i = 0; i <= seg; i++) { const t = i / seg * Math.PI * 2 + (o.phase || 0); a.push([Math.cos(t) * r, yy, Math.sin(t) * r]); } return a; };
-        const prof = o.profile || [[r0, 0], [r1, h]], ao = o.ao === undefined ? 0.75 : o.ao;
+        const prof = o.profile || [[r0, 0], [r1, h]], ao = o.ao === undefined ? 0.75 : o.ao, along = [0]; for (let k = 1; k < prof.length; k++) along.push(along[k - 1] + Math.hypot(prof[k][0] - prof[k - 1][0], prof[k][1] - prof[k - 1][1]));      // (the way along the outline, so the pattern isn't stretched over rounded ends)
         for (let k = 0; k < prof.length - 1; k++) {
           const A = ring(prof[k][0], prof[k][1]), B = ring(prof[k + 1][0], prof[k + 1][1]), s0 = ao + (1 - ao) * Math.min(1, prof[k][1] / h * 1.6), s1 = ao + (1 - ao) * Math.min(1, prof[k + 1][1] / h * 1.6);
           for (let i = 0; i < seg; i++) {
             const a = A[i], b = A[i + 1], c = B[i + 1], d = B[i], R = Math.max(r0, r1, 0.05), u0 = i / seg * 6.283 * R, u1 = (i + 1) / seg * 6.283 * R;
-            this.smoothTri(a, b, c, col, mat, [u0, u1, u1], [prof[k][1], prof[k][1], prof[k + 1][1]], [s0, s0, s1], prof[k], prof[k + 1]);
-            this.smoothTri(a, c, d, col, mat, [u0, u1, u0], [prof[k][1], prof[k + 1][1], prof[k + 1][1]], [s0, s1, s1], prof[k], prof[k + 1]);
+            this.smoothTri(a, b, c, col, mat, [u0, u1, u1], [along[k], along[k], along[k + 1]], [s0, s0, s1], prof[k], prof[k + 1]);
+            this.smoothTri(a, c, d, col, mat, [u0, u1, u0], [along[k], along[k + 1], along[k + 1]], [s0, s1, s1], prof[k], prof[k + 1]);
           }
         }
         const cap = (r, yy, up) => { if (r < 0.01 || o.open) return; const a = ring(r, yy); for (let i = 0; i < seg; i++) { const p = [0, yy, 0]; up ? this.tri(p, a[i + 1], a[i], o.capCol || col, o.capMat === undefined ? mat : o.capMat, [1, 0, 0], [0, 0, 1]) : this.tri(p, a[i], a[i + 1], o.capCol || col, mat, [1, 0, 0], [0, 0, 1]); } };
