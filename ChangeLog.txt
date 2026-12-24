@@ -6,6 +6,7 @@ v4.6.0
 - The rear gun has aim assist now, just like the front gun: with an enemy near its sights behind you, the shots lead them and converge on them. It works while you look behind, when you fire it blind with its own key, and for a pistol fired back over the shoulder. In a mission it finds whoever is chasing you by itself, even while your lock is on somebody in front.
 - The brackets round a target behind you turn red when the assist has them, the same as in front.
 - New: a rear-view mirror at the top of the screen, with a small crosshair where the rear gun points. It turns red when the aim assist has somebody. One button goes round: the whole mirror, only the glass, no mirror. That is N on the keyboard and D-pad down on a controller, and your choice is remembered. Looking behind hides it. On phones it starts switched off; the choice is on the Graphics page too.
+- Controller: LB fires the rear gun now, whether you look behind or not, like the 3 key. RB is the one punch button: it swings at the side the nearest enemy is on. Q and E on the keyboard still punch left and right. If you had changed LB or RB yourself, yours stay.
 - Controller: D-pad down used to switch the engine off and on, which was easy to do by accident. The engine switch is only on the keyboard now (I), unless you give it a button yourself on the Controls page.
 
 v4.5.9

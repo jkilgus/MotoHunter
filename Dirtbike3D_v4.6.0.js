@@ -1,4 +1,4 @@
-// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.6.0.js | Version 4.6.0 | Built 2026-12-24 08:31 EST (America/New_York) | Author: James Bjarne Kilgus
+// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.6.0.js | Version 4.6.0 | Built 2026-12-24 08:41 EST (America/New_York) | Author: James Bjarne Kilgus
 /* ============================================================================
    3D DIRTBIKE HILLS
 
@@ -4067,6 +4067,7 @@ const ACTIONS = [
   { id: 'engine', label: 'Engine start / stop', def: 'KeyI' },
   { id: 'meleeL', label: 'Punch left', def: 'KeyQ' },
   { id: 'meleeR', label: 'Punch right', def: 'KeyE' },
+  { id: 'melee', label: 'Punch toward the nearest enemy', def: '' },
   { id: 'lights', label: 'Headlight & tail light', def: 'KeyL' },
   { id: 'mute', label: 'Mute sound', def: 'KeyM' },
   { id: 'reset', label: 'Reset bike', def: 'KeyR' },
@@ -4137,8 +4138,8 @@ function assignKey(actionId, code) {
 // Triggers are analog (half a pull = half the throttle or brake); the left stick steers (side to side; under the glider up / down tilts the wing);
 // the right stick moves the camera. Every button can be rebound in Options > Controls; the sticks and Start are fixed.
 const PAD_NAMES = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'L-Stick', 'R-Stick', 'D-Up', 'D-Down', 'D-Left', 'D-Right', 'Guide'];
-// (Leaning back and forward in the air is on the left stick, so Y and B are free for the camera and the target lock. The hard pull for a wheelie on the ground is D-Right.)
-const PAD_DEFAULT = { rearBrake: 0, target: 1, fire: 2, camDist: 3, meleeL: 4, meleeR: 5, brake: 6, gas: 7, healthbars: 8, glider: 10, behind: 11, lights: 12, mirror: 13, view: 14, wheelie: 15 };
+// (Leaning back and forward in the air is on the left stick, so Y and B are free for the camera and the target lock. LB fires the rear gun, looking behind or not. The hard pull for a wheelie on the ground is D-Right.)
+const PAD_DEFAULT = { rearBrake: 0, target: 1, fire: 2, camDist: 3, gun3: 4, melee: 5, brake: 6, gas: 7, healthbars: 8, glider: 10, behind: 11, lights: 12, mirror: 13, view: 14, wheelie: 15 };
 const PAD_STICK_STEER = { left: 'L-Stick ←', right: 'L-Stick →' };     // fixed on the left stick
 const PAD_RESERVED = 9;                                                            // Start always pauses
 const padBindings = {}, padToAction = {};
@@ -4160,6 +4161,11 @@ function loadPadBindings() {
   if (loadSetting('padBindingsV', '1') === '2') {
     if (saved.engine === 13 && !(saved.mirror >= 0)) { Object.assign(saved, { engine: -1, mirror: 13 }); saveSetting('padBindings', JSON.stringify(saved)); }
     saveSetting('padBindingsV', '3');
+  }
+  // LB used to punch left and RB right: LB is the rear gun now, and RB punches to whichever side somebody is on
+  if (loadSetting('padBindingsV', '1') === '3') {
+    if (saved.meleeL === 4 && saved.meleeR === 5 && !(saved.gun3 >= 0) && !(saved.melee >= 0)) { Object.assign(saved, { meleeL: -1, meleeR: -1, gun3: 4, melee: 5 }); saveSetting('padBindings', JSON.stringify(saved)); }
+    saveSetting('padBindingsV', '4');
   }
   const taken = new Set();
   for (const a of ACTIONS) {
@@ -4548,7 +4554,7 @@ function renderHelp() {
     k('wheelie') + ' / ' + k('nose') + ': Wheelie / Air Pitch',
     k('shiftDown') + ' / ' + k('shiftUp') + ': Shift down / up',
     k('fire') + ': Fire machine gun(s)',
-    k('meleeL') + ' / ' + k('meleeR') + ': Punch left / right',
+    inputIsPad && padBindings.melee >= 0 ? k('melee') + ': Punch toward the nearest enemy' : k('meleeL') + ' / ' + k('meleeR') + ': Punch left / right',
     k('gun1') + ' / ' + k('gun2') + ' / ' + k('gun3') + ': Fire only gun 1 / gun 2 / the rear gun',
     k('gunLink') + ': Link / unlink the guns',
     k('glider') + ': Hang glider out / in (' + (inputIsPad ? '<b>L-Stick</b> tilts forward / back and banks' : k('gas') + ' / ' + k('brake') + ' tilt forward / back') + ')',
@@ -4556,7 +4562,7 @@ function renderHelp() {
     k('view') + ': First person view (again: with / without the bike)',
     k('camDist') + ': Chase camera close / medium / far (re-centers a dragged camera; ' + (inputIsPad ? 'move the <b>R-Stick</b> to orbit)' : 'drag with the left mouse button to orbit)'),
     k('mirror') + ': Rear-view mirror: full / glass only / off (its crosshair is the rear gun)',
-    k('behind') + ': ' + (lookToggleMode ? 'Press to look behind, press again to look forward' : 'Hold to look behind') + ' (' + k('fire') + ' fires the rear gun)',
+    k('behind') + ': ' + (lookToggleMode ? 'Press to look behind, press again to look forward' : 'Hold to look behind') + ' (' + k('fire') + ' or ' + k('gun3') + ' fires the rear gun)',
     k('healthbars') + ': Enemy health bars',
     k('engine') + ': Engine on / off',
     k('lights') + ': Headlight &amp; tail light',
@@ -5392,7 +5398,7 @@ function stepWarehouse() {
       W.phase = 'flee'; dbgLog('PHASE: flee - the squad runs for warehouse 2');
       for (const r of aiRiders) if (r.ai.hostile && !r.ai.chaser && !r.state.crashed) { r.ai.mode = 'flee'; r.ai.target = { x: WAREHOUSE2.x, z: WAREHOUSE2.z - WAREHOUSE2.hz - 40 }; r.ai.fleeAt = 0; }
       if (ms && !ms.fled) { ms.fled = true; speakLine('Stop them, before they get away with our goods!', undefined, () => setTimeout(() => {
-        if (game.mission === ms && !ms.done && !game.paused) speakLine('You can melee with ' + actionLabel('meleeL') + ' and ' + actionLabel('meleeR') + ' buttons', 'You can melee with ' + actionLabel('meleeL') + ' and ' + actionLabel('meleeR') + ' buttons.', () => setTimeout(() => {
+        if (game.mission === ms && !ms.done && !game.paused) speakLine('You can melee with ' + meleeLabel(), 'You can melee with ' + meleeLabel() + '.', () => setTimeout(() => {
           if (game.mission === ms && !ms.done && !game.paused) speakLine('You can mash melee for a high attack speed', 'You can mash melee for a high attack speed.');
         }, 1200));
       }, 2500)); }
@@ -5829,6 +5835,7 @@ window.addEventListener('keydown', e => {
   doAction(codeToAction[e.code]);
 });
 
+const meleeLabel = () => inputIsPad && padBindings.melee >= 0 ? 'the ' + actionLabel('melee') + ' button' : actionLabel('meleeL') + ' and ' + actionLabel('meleeR') + ' buttons';
 // What a key or controller button does when it is pressed (the held actions are read from heldAct() instead)
 function doAction(action) {
   if (!action) return;
@@ -6819,7 +6826,9 @@ function stepPlayer() {
     for (let gi = 0; gi < 2; gi++) if (player.gunOn[gi] && isSemi(player, gi)) { fireSemi(player, gi, true); break; }
   }
   stepAmmo(player);
-  stepMelee(player, heldAct('meleeL') && !game.paused && !player.bail, heldAct('meleeR') && !game.paused && !player.bail);
+  if (!heldAct('melee')) player.punchSide = 0; else if (!player.punchSide) player.punchSide = punchSide(player);      // (the side is chosen when you press, and kept until you let go)
+  const canPunch = !game.paused && !player.bail;
+  stepMelee(player, canPunch && (heldAct('meleeL') || player.punchSide > 0), canPunch && (heldAct('meleeR') || player.punchSide < 0));
   // looking back: the fire keys work the rear gun instead of the front ones
   if (behind) { stepGun(player, [false, false], player.gunLink); stepRearGun(player, any || controls.gun3); }
   else {
@@ -8813,7 +8822,7 @@ function stepRearGun(rider, trigger) {
   }
 }
 
-// ---- Melee: Q punches to your left, E to your right ---------------------------------------------------
+// ---- Melee: Q punches to your left, E to your right, RB on a controller to the side somebody is on ---------------------------------------------------
 const MELEE = { duration: 0.34, cooldown: 0.113, hitAt: 0.45, reach: 3.2, along: 2.4, damage: 1 };
 function playPunch(hit) {
   if (!audio.ctx || audio.muted || audio.ctx.state !== 'running') return;
@@ -8877,6 +8886,15 @@ function stepAiMelee(rider) {
   ps.vel.x += dx / d * 3; ps.vel.z += dz / d * 3;            // slightly knocked back
   damageRider(player, rider, MELEE.damage, ps.pos.x, ps.pos.y + 1.2, ps.pos.z);
   playThud(ps.pos.x, ps.pos.y, ps.pos.z);
+}
+// Which side to punch when one button does both: where the nearest enemy is, or with nobody close, the other side than last time. 1 = left, -1 = right
+function punchSide(rider) {
+  const s = rider.state, sinY = Math.sin(s.yaw), cosY = Math.cos(s.yaw); let best = 14, side = 0;
+  for (const r of aiRiders) {
+    if (r.ai.ally || !r.state || r.state.crashed || r.health <= 0) continue;
+    const dx = r.state.pos.x - s.pos.x, dz = r.state.pos.z - s.pos.z, d = Math.hypot(dx, dz); if (d < best) { best = d; side = dx * cosY - dz * sinY > 0 ? 1 : -1; }
+  }
+  return side || -(rider.melee.side || -1);
 }
 function meleeHit(rider, side) {
   const s = rider.state, sinY = Math.sin(s.yaw), cosY = Math.cos(s.yaw);
