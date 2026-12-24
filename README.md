@@ -85,6 +85,10 @@ If one of these keys was already taken by your own key setup, the new action sta
 
 On a controller, the left stick steers, the right stick moves the camera, **Y** changes the camera distance, **B** locks on to a target, **LB** fires the rear gun, **RB** punches toward the nearest enemy, D-pad right pulls a wheelie, D-pad down changes the mirror, and Start pauses the game. Xbox and Moga controllers work as they are. If another controller has its buttons mixed up, use **Set up controller** on the Controls page.
 
+### Grip
+
+Your rear tyre has only so much grip, and cornering, gas and brake all share it. A hard corner holds with up to about half throttle. With more, the back end slides out until you ease off. At walking pace, full steer and full throttle spin the bike round in a power turn. Patches of stony dirt with dry weeds have much less grip, so watch for them.
+
 ### On a phone
 
 Hold the phone sideways. Your left thumb steers: put it down anywhere on the left side and a stick appears (push up or down to lean in the air or tilt the glider). Your right thumb works the throttle lever on the right edge. Above the line is gas, and it stays where you leave it, so your thumb is free for **FIRE** and **GLIDER**. Below the line is the brake, which springs back when you let go. In the story, **LOCK** picks a target and **JET** sweeps the wings back and lights the boosters. The buttons along the top pause, change the camera, switch to first person, reset the bike and go fullscreen. Drag an empty part of the screen to look around.

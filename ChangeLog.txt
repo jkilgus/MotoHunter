@@ -11,8 +11,6 @@ v4.6.4
 - The headlight no longer turns bumpy ground into white and black stripes. It was worst on snow and on the quarry walls.
 - Fork legs and swingarms no longer go pure white in the sun.
 - Smoke puffs are softer at the rim.
-
-v4.6.3
 - The whole game wears real photo textures now, with bumps that catch the light, and it has not been washed in years: flaking paint on the houses, tin with rust running down from the nails, crumbling brick, stained concrete, cracked asphalt, bark, and rock on the cliffs.
 - Bikes and riders are dirty: caked tires, chipped tanks and helmets, rusty pipes, and mud that gets thicker toward the ground. No two riders are dirty in the same places.
 - The ground is real grass, stony dirt, rock and snow, with dry and trampled patches. The bumps no longer stop in rings a little way from the bike.
@@ -25,6 +23,16 @@ v4.6.3
 - New: a rear-view mirror at the top of the screen, with a small crosshair where the rear gun points. It turns red when the aim assist has somebody. One button goes round: the whole mirror, only the glass, no mirror. That is N on the keyboard and D-pad down on a controller, and your choice is remembered. Looking behind hides it. On phones it starts switched off; the choice is on the Graphics page too.
 - Controller: LB fires the rear gun now, whether you look behind or not, like the 3 key. RB is the one punch button: it swings at the side the nearest enemy is on. Q and E on the keyboard still punch left and right. If you had changed LB or RB yourself, yours stay.
 - Controller: D-pad down used to switch the engine off and on, which was easy to do by accident. The engine switch is only on the keyboard now (I), unless you give it a button yourself on the Controls page.
+
+v4.6.3
+- Your rear tyre can lose its grip now. Cornering, gas and brake all share what it can hold. A hard corner holds by itself, and so does a hard corner with half throttle. Add more gas and the back end steps out, and it stays out until you ease off or straighten up. So how far you pull the trigger matters: just under the edge is the fastest way round, and past it you slide, turn sharper and lose a little speed.
+- Power turns: crawl, turn hard and open the throttle all the way, and the rear wheel spins and swings the bike round. A half turn takes about half the time it did.
+- Braking hard in a corner slides the back end out too. Half brake holds.
+- The 125 slides much more readily than the 80cc, short gears more than tall ones, light wheels over a crest more than loaded ones in a dip, and climbs give the rear tyre extra bite, so you can still steer up a hill at full gas. Packed trails and tire upgrades grip better than grass.
+- The gas and brake keys can't be eased, so on the keyboard the tyre gives you a little more room.
+- In a slide the front wheel points where you are going, the tyre throws dirt, the engine revs up, and the chase camera lets you see the bike hang out.
+- New: bad ground. Now and then there is a patch of loose, stony dirt with dry weeds, stones and sticks in it. It has little grip and it is a bit rough. You can see it coming, so go round it, cross it straight, or use it to slide. It is never on roads, near buildings or where you start.
+- The other riders ride as before. Steering without a slide is exactly as before.
 
 v4.6.2
 - The radio has real recorded voices now, the same on every computer and phone, instead of the browser's own speech. Rosie, Pike, Fuse, Sable, the Lynx, the Commander, Big Dell and the clan each have a voice of their own, with a CB radio sound on top. All 199 lines are recorded, the mission tips included.
