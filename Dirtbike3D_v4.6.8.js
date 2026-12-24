@@ -1,4 +1,4 @@
-// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.6.4.js | Version 4.6.4 | Built 2026-12-24 09:11 EST (America/New_York) | Author: James Bjarne Kilgus
+// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.6.8.js | Version 4.6.8 | Built 2026-12-24 09:24 EST (America/New_York) | Author: James Bjarne Kilgus
 /* ============================================================================
    3D DIRTBIKE HILLS
 
@@ -88,7 +88,7 @@ const MANUAL_SHIFT_COOLDOWN = 45;  // physics steps
 const CAMP = { obstacles: [], obsVersion: 0 };
 const BOT = { on: false, controls: null, god: false, auto: null, log: [] };
 function botEvent(type, msg) { if (!BOT.on) return; BOT.log.push({ t: Math.round(simTime * 100) / 100, type, msg }); if (BOT.log.length > 3000) BOT.log.shift(); }   // the bot's event log (does nothing in normal play)   // the test interface, see the BOT INTERFACE section near the end
-const GAME_VERSION = '4.6.4';        // shown on the title screen (see the version rule at the top of this file)
+const GAME_VERSION = '4.6.8';        // shown on the title screen (see the version rule at the top of this file)
 const GRAVITY = 0.34;
 const BIKE_MASS = 2.5;             // heavier = engine/brake/drag forces change speed more slowly (more momentum feel)
 const DRIVE_FORCE = 0.22;          // wheel push per step in top gear at peak torque (shorter gears multiply it)
@@ -2572,6 +2572,16 @@ const GLIDER = {
   // Second stage: hold the jet key and the wing tips fold back into a dart. It flies faster but lifts less and turns wider
   sweepTrim: 0.5, sweepRatio: 7.5, sweepTurn: 0.6, sweepTop: 70,   // extra trim speed (share), glide ratio, turn rate left, extra top speed
 };
+// Your own wing turns harder than theirs. Up to about half stick it flies as it always did; the last part of the stick digs in, and pulling back in a turn
+// (stick back, or S) carves it tight: all that lift goes into the turn instead of the climb, and it costs speed. (The other riders keep the plain wing.)
+const PLAYER_WING = {
+  dig: 0.75,                // extra turn rate at full bank (share); grows with the cube of the bank, so small corrections stay calm
+  carve: 1.15,              // extra turn rate at full bank with the wing pulled all the way back (share)
+  carveClimb: 0.8,          // share of the pull that no longer lifts you while you carve
+  carveDrag: 1.6,           // how much more a full carve drags
+  keyBank: 0.075,           // how quickly the keys bank the wing (per step; it was 0.04, a stick has 0.12)
+  lean: 0.45,               // how much farther the wing leans over in a hard turn, to look at
+};
 // Fuse's jet boosters: a pair of model-plane turbines strapped to the seat rails. They burn hot, so they need to breathe now and then.
 const JET = {
   thrust: 21,               // world units / s^2 along the flight path, both engines lit
@@ -4849,7 +4859,7 @@ function renderHelp() {
   const k = id => '<b>' + actionLabel(id) + '</b>';
   helpEl.innerHTML = [
     k('gas') + ': Gas &nbsp;|&nbsp; ' + k('brake') + ': Brake / Reverse',
-    (inputIsPad ? '<b>L-Stick</b>: Steer &amp; lean, as sharply as you move it (under the glider it also tilts the wing: forward dives, back flares)' : k('left') + ' / ' + k('right') + ': Steer &amp; Lean'),
+    (inputIsPad ? '<b>L-Stick</b>: Steer &amp; lean, as sharply as you move it (under the glider it also tilts the wing: forward dives, back flares, back in a turn turns tight)' : k('left') + ' / ' + k('right') + ': Steer &amp; Lean'),
     k('rearBrake') + ': Rear brake (locks the rear wheel: skid)',
     k('wheelie') + ' / ' + k('nose') + ': Wheelie / Air Pitch',
     k('shiftDown') + ' / ' + k('shiftUp') + ': Shift down / up',
@@ -4857,7 +4867,7 @@ function renderHelp() {
     inputIsPad && padBindings.melee >= 0 ? k('melee') + ': Punch toward the nearest enemy' : k('meleeL') + ' / ' + k('meleeR') + ': Punch left / right',
     k('gun1') + ' / ' + k('gun2') + ' / ' + k('gun3') + ': Fire only gun 1 / gun 2 / the rear gun',
     k('gunLink') + ': Link / unlink the guns',
-    k('glider') + ': Hang glider out / in (' + (inputIsPad ? '<b>L-Stick</b> tilts forward / back and banks' : k('gas') + ' / ' + k('brake') + ' tilt forward / back') + ')',
+    k('glider') + ': Hang glider out / in (' + (inputIsPad ? '<b>L-Stick</b> tilts forward / back and banks' : k('gas') + ' / ' + k('brake') + ' tilt forward / back') + '; pull back in a turn to turn tight)',
     k('cruise') + ': Cruise control (hold throttle)',
     k('view') + ': First person view (again: with / without the bike)',
     k('camDist') + ': Chase camera close / medium / far (re-centers a dragged camera; ' + (inputIsPad ? 'move the <b>R-Stick</b> to orbit)' : 'drag with the left mouse button to orbit)'),
@@ -7028,8 +7038,9 @@ function stepGlide(rider, controls) {
   const sw = g.sweep || 0, push = rider.jet ? rider.jet.fire * JET.thrust * (rider.jet.power || 1) : 0;
   const v = g.speed, vt = GLIDER.trimSpeed * (1 + GLIDER.sweepTrim * sw), ratio = GLIDER.glideRatio + (GLIDER.sweepRatio - GLIDER.glideRatio) * sw;
   const stall = v < 36 ? Math.max(0.2, (v - 20) / 16) : 1;                          // too slow and the wing stops lifting
-  const liftRatio = Math.max(0, (v / vt) * (v / vt) * (1 + GLIDER.alphaLift * g.alpha) * stall);   // 1 = just enough lift to hold the path
-  const drag = GLIDER.gravity / ratio * (v / vt) * (v / vt) * (1 + 3 * g.alpha * g.alpha);
+  const own = rider === player, over = own ? Math.min(1, Math.abs(g.bank) / GLIDER.maxBank) : 0, carve = over * clamp(g.alpha / GLIDER.flareAlpha, 0, 1);      // how far your wing is over, and how hard it is pulled round
+  const liftRatio = Math.max(0, (v / vt) * (v / vt) * (1 + GLIDER.alphaLift * g.alpha * (1 - PLAYER_WING.carveClimb * carve)) * stall);   // 1 = just enough lift to hold the path
+  const drag = GLIDER.gravity / ratio * (v / vt) * (v / vt) * (1 + 3 * g.alpha * g.alpha + PLAYER_WING.carveDrag * carve);
   g.gamma += (GLIDER.gravity * (liftRatio - Math.cos(g.gamma)) / v - GLIDER.pathDamping * (g.gamma + Math.atan(1 / GLIDER.glideRatio))) * dt;
   g.gamma = clamp(g.gamma, -1.05, 0.9);
   g.speed = clamp(v + (push - GLIDER.gravity * Math.sin(g.gamma) - drag) * dt, 15, 160 + GLIDER.sweepTop * sw);
@@ -7047,8 +7058,8 @@ function stepGlide(rider, controls) {
   const hSpeed = g.speed * Math.cos(g.gamma);
   g.vy = g.speed * Math.sin(g.gamma) + lift + g.assist;     // world climb rate: the path plus the rising air
 
-  g.bank += (controls.steer * GLIDER.maxBank - g.bank) * gainPerStep(controls.analog ? 0.12 : 0.04);   // a stick banks the wing quickly
-  s.yaw += g.bank * GLIDER.turnRate * (1 - (1 - GLIDER.sweepTurn) * sw) * (rider.glideTurn || 1) * dt;
+  g.bank += (controls.steer * GLIDER.maxBank - g.bank) * gainPerStep(controls.analog ? 0.12 : own ? PLAYER_WING.keyBank : 0.04);   // a stick banks the wing quickly
+  s.yaw += g.bank * GLIDER.turnRate * (1 + PLAYER_WING.dig * over * over * over + PLAYER_WING.carve * carve) * (1 - (1 - GLIDER.sweepTurn) * sw) * (rider.glideTurn || 1) * dt;
   s.steerAngle *= decayPerStep(0.9);
 
   const sy = Math.sin(s.yaw), cy = Math.cos(s.yaw);
@@ -7059,7 +7070,7 @@ function stepGlide(rider, controls) {
 
   const wantPitch = -(g.gamma + g.alpha) * 0.9;   // the wing (and the bike hanging from it) points where the wing points
   s.pitch += (wantPitch - s.pitch) * gainPerStep(0.08);
-  s.roll += (-g.bank * 0.7 - s.roll) * gainPerStep(0.08);
+  s.roll += (-g.bank * (0.7 + PLAYER_WING.lean * over * over) - s.roll) * gainPerStep(0.08);
   s.grounded = false;
   s.rearComp *= decayPerStep(0.9); s.frontComp *= decayPerStep(0.9);
   s.wheelSpinVel *= decayPerStep(SPIN_COAST); s.wheelSpin += s.wheelSpinVel * TICK_SCALE;

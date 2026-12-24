@@ -325,6 +325,9 @@
   function squad() {
     if (--squadT > 0) return; squadT = 36; const by = new Map();
     for (const r of aiRiders) { const ai = r.ai; if (!ai.camp || !ai.hostile || !alive(r) || ai.brain !== 'fight' || !foeOk(ai.foe)) continue; let a = by.get(ai.foe); if (!a) by.set(ai.foe, a = []); a.push(r); }
+    // under wings the same, where a mission asks for it (run().airPack): that many go for the player, the others circle wide with their guns quiet
+    const R = run(), up = aiRiders.filter(r => r.ai.camp && r.ai.hostile && alive(r) && r.glider.on && r.ai.fly && ['attack', 'break'].includes(r.ai.fly.mode)); up.sort((p, q) => ((p.ai.fly.tired || 0) - (q.ai.fly.tired || 0)) * 60 + (p.ai.fly.wait ? 90 : 0) - (q.ai.fly.wait ? 90 : 0) + dist2(p.state.pos, player.state.pos) - dist2(q.state.pos, player.state.pos));
+    up.forEach((r, i) => { const F = r.ai.fly; F.wait = !!R && !!R.airPack && !F.foe && i >= R.airPack; F.slot = i; F.alone = up.length === 1; F.tired = F.wait ? 0 : (F.tired || 0) + 36 * DT / 9; });
     for (const [f, a] of by) { const max = f === player ? 2 + Math.floor(a.length / 5) : 2, fp = foePos(f); a.sort((p, q) => (p.ai.rest - q.ai.rest) * 40 + dist2(p.state.pos, fp) - dist2(q.state.pos, fp)); a.forEach((r, i) => { r.ai.press = i < max || r.ai.boss; r.ai.ring = i; }); }
   }
   function pickFoe(r) {
@@ -451,22 +454,32 @@
 
   // ---- in the air: chase, break off, jink when you get on their tail; jets light when they need them
   function stepFlyer(r) {
-    const s = r.state, ai = r.ai, F = ai.fly, g = r.glider, p = s.pos; F.t -= DT; let hd = s.yaw, wantY = p.y, jet = 0; const f = F.foe || pickFoe(r);
+    const s = r.state, ai = r.ai, F = ai.fly, g = r.glider, p = s.pos; F.t -= DT; let hd = s.yaw, wantY = p.y, jet = 0, swing = 1; const f = F.foe || pickFoe(r);
     const fp = f && foePos(f), fv = f && foeVel(f), d = f ? p.distanceTo(fp) : 1e9;
     if (F.mode === 'route') { const R = F.route, q = R.near(p.x, p.z, F.s); F.s = q.s; const L = R.at(Math.min(R.len, q.s + 90)); hd = Math.atan2(L.x - p.x, L.z - p.z); wantY = (L.y !== undefined ? L.y : getTerrainHeight(p.x, p.z)) + (F.alt || 60); jet = F.jet || 0; if (q.s > R.len - 60 && F.onEnd) { const e = F.onEnd; F.onEnd = null; e(r); } }
     else if (F.mode === 'patrol') { const a = Math.atan2(p.x - F.x, p.z - F.z) + 0.5; hd = Math.atan2(F.x + Math.sin(a) * F.r - p.x, F.z + Math.cos(a) * F.r - p.z); wantY = F.y; if (F.wake && d < F.wake) F.mode = 'attack'; }
     else if (F.mode === 'land') { if (f) hd = Math.atan2(fp.x - p.x, fp.z - p.z); }
     else if (f) {
       const ps = f.state || null, behind = ps && f === player ? wrapAngle(Math.atan2(p.x - fp.x, p.z - fp.z) - ps.yaw) : 9, chased = ps && d < 190 && Math.abs(behind) < 0.4 && Math.abs(wrapAngle(s.yaw - ps.yaw)) < 1.3;
-      if (F.mode === 'break') { hd = F.a; wantY = F.y; jet = 0.9; if (F.t <= 0) F.mode = 'attack'; }
-      else if (chased || ai.hurtT > 0) { ai.hurtT = Math.max(0, ai.hurtT - DT); if (F.t <= 0) { F.t = 0.9 + rnd() * 0.8; F.side = -F.side; F.vy = (rnd() - 0.4) * 70; } hd = s.yaw + F.side * 1.1; wantY = fp.y + F.vy; jet = r.jets ? 0.8 : 0; }
-      else { const l = Math.min(1.5, d / 260); hd = Math.atan2(fp.x + fv.x * K * l - p.x, fp.z + fv.z * K * l - p.z); wantY = fp.y + (f.isThing || f === player && !player.glider.on ? 34 : 6) + (d > 220 ? 25 : 0); jet = d > 170 ? 1 : d > 90 ? 0.4 : 0; if (d < 42) { F.mode = 'break'; F.t = 2.2 + rnd(); F.a = s.yaw + (rnd() < 0.5 ? 1 : -1) * (0.7 + rnd() * 0.6); F.y = p.y + 25 + rnd() * 30; } }
+      // two wings can circle each other for ever, neither able to point at the other: after a few seconds of that he flies straight on, then turns back in for a new pass
+      const off = Math.abs(wrapAngle(Math.atan2(fp.x - p.x, fp.z - p.z) - s.yaw)); F.round = off > 0.9 && d < 260 ? (F.round || 0) + DT : 0; if (off > 0.5 && d > 260) swing = 1.8;      // far off he comes round quickly for his next pass; close in he turns wide, and you can get behind him
+      if (F.wait) { const a = Math.atan2(p.x - fp.x, p.z - fp.z) + 0.55 * (F.slot % 2 ? 1 : -1), q = 300 + 30 * F.slot; hd = Math.atan2(fp.x + Math.sin(a) * q - p.x, fp.z + Math.cos(a) * q - p.z); wantY = fp.y + 30 + 14 * F.slot; F.round = 0; }
+      else if (F.round > 5 && F.mode !== 'break') { F.round = 0; F.mode = 'break'; F.t = 2.6 + rnd(); F.a = s.yaw; F.y = fp.y + 20; F.calm = true; }
+      else if (F.mode === 'break') { hd = F.a; wantY = F.y; jet = F.calm ? 0.3 : 0.9; if (F.t <= 0) { F.mode = 'attack'; F.calm = false; } }
+      else if ((chased || ai.hurtT > 0) && !(F.puff > 0)) {
+        ai.hurtT = Math.max(0, ai.hurtT - DT); if (run() && run().airPack) { F.jink = (F.jink || 0) + DT; if (F.jink > (F.alone ? 1.7 : 3.2)) { F.jink = 0; F.puff = F.alone ? 3.4 : 2.6; } }      // in the first air fight nobody can dodge for ever: he runs out of breath and flies straight for a moment (the last one left sooner). That is your shot
+        if (F.t <= 0) { F.t = 0.9 + rnd() * 0.8; F.side = -F.side; F.vy = (rnd() - 0.4) * 70; } hd = s.yaw + F.side * 1.1; wantY = fp.y + F.vy; jet = r.jets ? 0.8 : 0; }
+      else if (F.puff > 0) { F.puff -= DT; wantY = p.y - 4; }
+      else { const l = Math.min(1.5, d / 260); hd = Math.atan2(fp.x + fv.x * K * l - p.x, fp.z + fv.z * K * l - p.z); wantY = fp.y + (f.isThing || f === player && !player.glider.on ? 34 : 6) + (d > 220 ? 25 : 0); jet = off > 0.9 ? 0 : d > 170 ? 1 : d > 90 ? 0.4 : 0; if (d < 42) { F.mode = 'break'; F.t = 2.2 + rnd(); F.a = s.yaw + (rnd() < 0.5 ? 1 : -1) * (0.7 + rnd() * 0.6); F.y = p.y + 25 + rnd() * 30; } }
       if (d > 700 && ai.leashAir) { F.far = (F.far || 0) + DT; if (F.far > 4) { F.far = 0; const a = player.state.yaw + (rnd() - 0.5) * 1.6; p.set(player.state.pos.x + Math.sin(a) * 420, player.state.pos.y + 60, player.state.pos.z + Math.cos(a) * 420); s.yaw = a + Math.PI; } }
     }
+    // round the giant tree, not into it
+    if (WAREHOUSE.active) { const tx = p.x - GT.cx, tz = p.z - GT.cz, q = Math.hypot(tx, tz), top = GT.y0 + GT.exits[2].yb + 900; if (q < 1000 && p.y < top) { const out = Math.atan2(tx, tz), t = wrapAngle(hd - out), lim = q < 720 ? 1.2 : 1.75; if (Math.abs(t) > lim) { hd = out + (Math.abs(wrapAngle(s.yaw - out)) > 0.2 ? Math.sign(wrapAngle(s.yaw - out)) : Math.sign(t)) * lim; swing = 1.8; } } }
     // never into the ground: look ahead along the heading and climb early
-    let floor = -1e9; for (const k of [0, 70, 160, 280]) floor = Math.max(floor, getTerrainHeight(p.x + Math.sin(s.yaw) * k, p.z + Math.cos(s.yaw) * k)); if (CAMP.airFloor) floor = Math.max(floor, CAMP.airFloor); wantY = F.mode === 'land' ? getTerrainHeight(p.x, p.z) - 4 : Math.max(wantY, floor + (F.min || 26));
-    const dy = wantY - p.y, err = wrapAngle(hd - s.yaw); g.assist = dy > 0 ? Math.min(30, 7 + dy * 0.6) : 0; r.glideScale = (ai.airK || 1.05) * (d > 260 ? 1.15 : 1); r.glideTurn = ai.airTurn || 1.25;
-    stepJets(r, r.jets ? jet : 0); if (!ai.mute && f) shoot(r, f, { range: 230, burst: 52, free: 1, cycle: 150 }); else stepGun(r, [false, false], true);
+    let floor = -1e9, roof = 1e9; for (const k of [0, 70, 160, 280]) { const X = p.x + Math.sin(s.yaw) * k, Z = p.z + Math.cos(s.yaw) * k; floor = Math.max(floor, getTerrainHeight(X, Z)); if (WAREHOUSE.active) { const road = giantSurface(X, Z, 1e9); if (p.y > road - 5) floor = Math.max(floor, road); else roof = Math.min(roof, road - 20); } }      // (the tree's exit roads: over them, or well under them)
+    if (CAMP.airFloor) floor = Math.max(floor, CAMP.airFloor); wantY = F.mode === 'land' ? getTerrainHeight(p.x, p.z) - 4 : Math.min(roof, Math.max(wantY, floor + (F.min || 26)));
+    const dy = wantY - p.y, err = wrapAngle(hd - s.yaw); g.assist = dy > 0 ? Math.min(30, 7 + dy * 0.6) : 0; r.glideScale = (ai.airK || 1.05) * (d > 260 ? 1.15 : 1); r.glideTurn = (ai.airTurn || 1.25) * swing;
+    stepJets(r, r.jets ? jet : 0); if (!ai.mute && f && !F.wait) shoot(r, f, { range: 230, burst: 52, free: 1, cycle: 150 }); else stepGun(r, [false, false], true);
     r.gas = false; groundRefY = -1e9; stepRider(r, { gas: false, brake: false, steer: clamp(err * 1.7, -1, 1), analog: true, glideTilt: dy < -14 ? clamp(-dy / 70, 0, 0.8) : 0 });
   }
 

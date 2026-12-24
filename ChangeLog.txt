@@ -2,6 +2,13 @@ MOTO HUNTER - CHANGE LOG
 Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
+v4.6.8
+- Your glider turns much harder. Up to about half stick it flies as it always did. With the stick all the way over, a half turn takes 4 seconds instead of 6.6. Pull back in the turn as well (stick back, or S) and it takes 2.5, but that costs speed. On the keyboard the wing banks quicker too.
+- The Giant Tree's air fight can be won now. Two flyers go for you at a time while the others circle wide with their guns quiet, and then they trade places. They fly a little slower and turn a little wider than before.
+- In that fight nobody dodges for ever: after a few seconds of jinking a flyer straightens out for a moment. That is your shot.
+- Flyers in every mission: they no longer circle you endlessly at a distance where nobody can shoot. Far away they come round for a new pass, and close in they break off if neither of you can point at the other.
+- Flyers steer round the Giant Tree instead of flying into it.
+
 v4.6.4
 - Fixed from the pictures James took on his own graphics card:
 - Explosions have no hard edges any more. The see-through dome is a soft glow, the shockwave is a soft ring, and the fire can be seen: it starts yellow, cools to red and leaves a loose cloud of smoke. Before, black smoke hid the flames.

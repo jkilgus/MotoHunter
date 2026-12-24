@@ -65,7 +65,7 @@ These are the default keys. You can change them from **Controls** on the title s
 | **Q** / **E** | Punch left / right |
 | **1** / **2** / **3** | Fire only gun 1 / gun 2 / the rear gun |
 | **K** | Link or unlink the guns |
-| **Space** | Hang glider out / in (**W** / **S** tilt it forward / back) |
+| **Space** | Hang glider out / in (**W** / **S** tilt it forward / back; pull back in a turn to turn tight) |
 | **Shift** | Sweep the glider's wings back to dive, and light the jet boosters once you have found them (hold) |
 | **F** | Lock on / next target |
 | **\\** | Cruise control |
@@ -118,7 +118,7 @@ For scripts: `?benchmark=1` runs the check-up when the page opens (`&rides=wavy,
 ## Files
 
 - `index.html` is the page, with the menus and the on-screen display.
-- `Dirtbike3D_v4.6.4.js` is the game itself: terrain, physics, riders, AI, weapons and the first mission.
+- `Dirtbike3D_v4.6.8.js` is the game itself: terrain, physics, riders, AI, weapons and the first mission.
 - `campaign/` holds the story:
   - `missions.js` is missions 2 to 10, written as short scripts: places, waves, radio lines and cutscenes. Start here to change a mission.
   - `engine.js` runs them: enemy behavior, radar, targeting, radio voices, trucks, jets, checkpoints.
