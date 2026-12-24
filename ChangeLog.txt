@@ -2,11 +2,14 @@ MOTO HUNTER - CHANGE LOG
 Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
+v4.7.5
+- The chase camera keeps your bike in view. When a wall, a building or a rock gets between the camera and the bike, the camera slips in front of it so you never lose sight of yourself, then eases back out once the way is clear. Out in the open the camera behaves exactly as before.
+- The check-up no longer reports a phantom bump in the road where Snowline Pass crosses the gorge. You cross there on the timber bridge, which is a separate thing the road scan doesn't follow, so the cut below it was never a road fault.
+
 v4.7.4
 - The startup screen leans into a 1970s TV-show cold open: a soft CRT curve and faint scan lines frame the whole picture, and a little broadcast bug (CH-9, Red Rooster) sits in the corner. The RPM dash gauge, the menu, the roaming camera and the intro voice are all unchanged.
 - Rosie's PARTS & LABOR list is now a carbon-copy work order on cream paper, to match the clipboard on the left: a double-ruled header, typed line items with dashed rules, prices in red typewriter figures, and a green FITTED stamp on anything already bolted on. Every part still buys the same way.
 - All of it is drawn in the game (no new art files), and an original take on the look, not a copy of any other game's art or layout.
-
 
 v4.7.3
 - New bikes: a 250cc and a 450cc four-stroke. They pull hard from low revs, change up early and run at about half the 125's engine note, so a long climb is a low beat instead of a scream. On steep dirt they also bite better: they climb slopes where the 125 runs out of breath.

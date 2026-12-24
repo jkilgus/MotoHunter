@@ -196,7 +196,7 @@
   const ROADS = [
     { name: 'Clan road', level: 'big', line: () => ({ len: ROAD.len, at: s => roadAt(s), skip: s => s < 40 || s > ROAD.len - 40 || ROAD.jumps.some(j => Math.abs(s - j.s) < 60 + j.ramp + j.flat) }) },
     { name: 'Old highway', level: 'wavy', line: () => G().hwy.route }, { name: 'Drive-In road', level: 'wavy', line: () => G().spur.route }, { name: 'Night Haul road', level: 'big', line: () => G().haul.route },
-    { name: 'Road to the Den', level: 'big', line: () => G().denRoad.route }, { name: 'Crown road', level: 'big', line: () => G().crownRoad.route }, { name: 'Snowline Pass', level: 'pass', line: () => G().pass.route },
+    { name: 'Road to the Den', level: 'big', line: () => G().denRoad.route }, { name: 'Crown road', level: 'big', line: () => G().crownRoad.route }, { name: 'Snowline Pass', level: 'pass', line: () => Object.assign(Object.create(G().pass.route), { skip: s => Math.abs(s - G().gorgeS) < 95 }) },      // the gorge: the player crosses on the timber bridge, a prop, not on the terrain the road scan follows, so the cut across it isn't a road bump
   ];
   function road(R) {
     if (currentLevel.id !== R.level) K.go(R.level);
