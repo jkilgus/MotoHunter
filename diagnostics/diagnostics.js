@@ -9,7 +9,7 @@
      4. On-screen readout (F3): performance, ride, controller
      5. Marks (F8): a picture and the state of the game at the moment something looked wrong
      6. Reports: everything above as text to paste, or as a file
-     7. Benchmark: fixed rides, each frame timed to the end, and what each graphics feature costs, then the check-up (checkup.js), or pictures (capture.js)
+     7. Benchmark: fixed rides, each frame timed to the end, and what each graphics feature costs, then pictures and clips (capture.js) and the check-up (checkup.js), all in one run and one file
      8. The Diagnostics page and the Controller test page
 
    For scripts and tests: DIAG.report() gives everything as an object, DIAG.text() as text, and opening the page with ?benchmark=1 runs
@@ -459,12 +459,15 @@
     const load = performance.now() - t;
     if (ride.auto) { BOT.controls = null; BOT.auto = ride.auto(); } else BOT.controls = ride.drive();
     for (let i = 0; i < (ride.skip || 0) * 144; i++) { stepSimulation(); if (CAMP.cut && CAMP.endCut) CAMP.endCut(); if (i % 400 === 399) await nextFrame(); }
+    await surfWait();
     const first = await drawFrames(30);                    // not counted: shaders are prepared and pictures are sent to the graphics card here
     const parts = {}, r = await drawFrames(300, { parts }), n = r.all.length, slow = [...r.all].sort((a, b) => b - a).slice(0, Math.max(3, Math.round(n / 100)));
     const pic = safe(() => picture(480, 0.7), null), blank = pic ? looksBlank(pic.cv) : false;
     if (blank) D.problem('graphics', 'Benchmark: "' + ride.name + '" came out as one flat color');
     checkGl();
-    return { id: ride.id, name: ride.name, fps: r1(1000 / mean(r.all)), low1: r1(1000 / mean(slow)), ms: r2(mean(r.all)), js: r2(mean(r.js)), graphics: r2(mean(r.all) - mean(r.js)), draws: Math.round(r.calls / n), triangles: Math.round(r.tris / n), frames: n, loadMs: Math.round(load), firstFrameMs: Math.round(first.all[0]),
+    // the last moment of the ride again, with and without the photo textures: what they cost differs from place to place
+    let photos = null; if (surfWant.on && surfWant.ready) { const ms = async on => { setPhotoTextures(on); await drawFrames(3, { still: true, limit: 1500 }); return mean((await drawFrames(20, { still: true, limit: 2000 })).all); }; const a = await ms(true), b = await ms(false), c = await ms(true); photos = r2((a + c) / 2 - b); }
+    return { photos, id: ride.id, name: ride.name, fps: r1(1000 / mean(r.all)), low1: r1(1000 / mean(slow)), ms: r2(mean(r.all)), js: r2(mean(r.js)), graphics: r2(mean(r.all) - mean(r.js)), draws: Math.round(r.calls / n), triangles: Math.round(r.tris / n), frames: n, loadMs: Math.round(load), firstFrameMs: Math.round(first.all[0]),
       parts: Object.keys(parts).map(k => [k, r3(parts[k] / n)]).filter(p => p[1] > 0.005).sort((a, b) => b[1] - a[1]).slice(0, 10), blank, picture: pic && pic.url };
   }
   // What each graphics feature costs: the same still picture with and without it, in turns, so a slow drift (a warming laptop) cancels out
@@ -472,6 +475,7 @@
     { name: 'Redrawing the shadows', off: () => { dirLight.shadow.autoUpdate = false; }, on: () => { dirLight.shadow.autoUpdate = true; } },
     { name: 'Hill shadows', skip: GFX_PHONE, off: () => { HILL.keep = HILL.amt; HILL.amt = 0; }, on: () => { HILL.amt = HILL.keep; } },
     { name: 'Ground texture, grass and rocks', skip: () => !groundDetail.enabled, off: () => setGroundDetail(false), on: () => setGroundDetail(true) },
+    { name: 'Photo textures', skip: () => !surfWant.on || !surfWant.ready, off: () => setPhotoTextures(false), on: () => setPhotoTextures(true) },
     { name: 'Ground grit', skip: () => !groundDetail.grit.value, off: () => setGroundGrit(false), on: () => setGroundGrit(true) },
     { name: 'Sky and clouds', off: () => { skyDome.visible = false; }, on: () => { skyDome.visible = true; } },
     { name: 'Trees, road and buildings', off: () => { roadGroup.visible = warehouseGroup.visible = false; }, on: () => { roadGroup.visible = warehouseGroup.visible = true; } },
@@ -521,8 +525,8 @@
         try { res.rides.push(await runRide(ride)); } catch (e) { D.problem('error', 'Benchmark: "' + ride.name + '" stopped: ' + e.message, e.stack); }
       }
       if (!only || only.split(',').includes('features')) res.features = await runFeatures(name => progress('Cost of: ' + name));
-      if (check && (!only || /glitches|missions|roads|sound/.test(only))) res.check = await check.run(only, progress);
       if (shots && shots.steps(only)) res.shots = await shots.run(progress);
+      if (check && (!only || /glitches|missions|roads|sound/.test(only))) res.check = await check.run(only, progress);      // (last, because it draws at a small size)
     } catch (e) { bench.failed = e.message; D.problem('error', 'Benchmark stopped: ' + e.message, e.stack); }
     if (res.rides.length) {
       res.fps = r1(Math.exp(mean(res.rides.map(r => Math.log(r.fps)))));                     // the geometric mean: every ride counts the same
@@ -534,7 +538,7 @@
     bench.running = false; bench.result = res;
     showBench(res);
   }
-  const slim = r => Object.assign({}, r, { before: undefined, check: D.checkup ? D.checkup.slim(r.check) : undefined, rides: r.rides.map(q => Object.assign({}, q, { picture: undefined })) });
+  const slim = r => Object.assign({}, r, { before: undefined, shots: undefined, check: D.checkup ? D.checkup.slim(r.check) : undefined, rides: r.rides.map(q => Object.assign({}, q, { picture: undefined })) });
   const pct = (now, was) => { const p = Math.round((now / was - 1) * 100); return (p > 0 ? '+' : '') + p + '%'; };
   function verdict(r) {
     const js = mean(r.rides.map(q => q.js)), g = mean(r.rides.map(q => q.graphics)), worst = [...r.rides].sort((a, b) => a.fps - b.fps)[0];
@@ -542,25 +546,25 @@
   }
   function benchText(r) {
     const check = r.check && D.checkup ? '\n' + D.checkup.text(r.check) : '';
-    if (!r.rides.length) return check || 'did not finish';
+    const shots = r.shots ? '\nTook ' + r.shots.files.length + ' pictures and clips in ' + r.shots.seconds + ' seconds' + (r.shots.failed.length ? '. Did not work: ' + r.shots.failed.join(', ') : '') : '';
+    if (!r.rides.length) return (shots + check).trim() || 'did not finish';
     const L = [r.fps + ' FPS overall   version ' + r.version + '   ' + r.date + '   drawn at ' + r.device.drawnAt + '   screen ' + r.screenHz + ' Hz' + (r.tabHidden ? '   (the tab was hidden for a while)' : ''), verdict(r)];
     if (r.before) L.push('Last time (' + r.before.version + '): ' + r.before.fps + ' FPS, now ' + pct(r.fps, r.before.fps));
-    for (const q of r.rides) L.push('  ' + q.name + ': ' + q.fps + ' FPS (slowest 1%: ' + q.low1 + ')   game code ' + q.js + ' ms, graphics ' + q.graphics + ' ms   draws ' + q.draws + ', triangles ' + q.triangles + '   load ' + q.loadMs + ' ms, first frame ' + q.firstFrameMs + ' ms' + (q.blank ? '   BLANK PICTURE' : ''), '      ' + q.parts.map(p => p[0] + ' ' + p[1]).join(', '));
+    for (const q of r.rides) L.push('  ' + q.name + ': ' + q.fps + ' FPS (slowest 1%: ' + q.low1 + ')   game code ' + q.js + ' ms, graphics ' + q.graphics + ' ms   draws ' + q.draws + ', triangles ' + q.triangles + '   load ' + q.loadMs + ' ms, first frame ' + q.firstFrameMs + ' ms' + (typeof q.photos === 'number' ? '   photo textures ' + q.photos + ' ms' : '') + (q.blank ? '   BLANK PICTURE' : ''), '      ' + q.parts.map(p => p[0] + ' ' + p[1]).join(', '));
     if (r.features) L.push('What each feature costs (of ' + r.features.ms + ' ms, give or take ' + r.features.noise + '): ' + r.features.list.map(f => f.name + ' ' + f.ms + ' ms').join(', '));
-    return L.join('\n') + check;
+    return L.join('\n') + shots + check;
   }
   function showBench(r) {
     const el = $('diag-bench'); el.className = 'on';
-    $('db-title').textContent = r.shots ? 'PICTURES' : 'CHECK-UP'; $('db-shots').style.display = r.shots && r.shots.files.length ? '' : 'none';
-    if (r.shots) { $('db-out').innerHTML = D.pictures.html(r); return; }
-    const check = (r.check ? D.checkup.html(r.check) : '') + (D.play ? D.play.html() : '');
-    if (!r.rides.length) { $('db-out').innerHTML = r.check ? check : '<p>The check-up could not run: ' + esc(bench.failed || 'unknown reason') + '</p>'; return; }
+    const pics = r.shots && r.shots.files.length ? D.pictures.html(r) : ''; $('db-shots').style.display = pics ? '' : 'none'; $('db-save').style.display = pics ? 'none' : '';
+    const send = pics ? D.pictures.send(r) : '', check = (r.check ? D.checkup.html(r.check) : '') + (D.play ? D.play.html() : '');
+    if (!r.rides.length) { $('db-out').innerHTML = r.check || pics ? send + (r.check ? check : '') + pics : '<p>The check-up could not run: ' + esc(bench.failed || 'unknown reason') + '</p>'; return; }
     const was = id => { const o = r.before && r.before.rides.find(q => q.id === id); return o && o.fps; };
-    $('db-out').innerHTML = (r.check ? '<p class="db-sum">' + (r.check.findings.length ? '<b>' + r.check.findings.length + '</b> to look at' : '<b>Nothing</b> wrong found') + ', <b>' + Math.round(r.fps) + '</b> FPS overall</p>' : '') + check + '<h3>Frame rate</h3><div class="db-score"><b>' + Math.round(r.fps) + '</b> FPS overall<small>' + (r.before ? pct(r.fps, r.before.fps) + ' since your last run (version ' + esc(r.before.version) + ')' : 'Your first run at this window size. The next one is compared with it.') + '</small></div>' +
+    $('db-out').innerHTML = (r.check ? '<p class="db-sum">' + (r.check.findings.length ? '<b>' + r.check.findings.length + '</b> to look at' : '<b>Nothing</b> wrong found') + ', <b>' + Math.round(r.fps) + '</b> FPS overall</p>' : '') + send + check + '<h3>Frame rate</h3><div class="db-score"><b>' + Math.round(r.fps) + '</b> FPS overall<small>' + (r.before ? pct(r.fps, r.before.fps) + ' since your last run (version ' + esc(r.before.version) + ')' : 'Your first run at this window size. The next one is compared with it.') + '</small></div>' +
       '<p>' + esc(verdict(r)) + ' Your screen shows up to ' + r.screenHz + ' frames a second' + (r.screenHz && r.rides.every(q => q.fps >= r.screenHz * 1.1) ? ', and every ride is faster than that.' : '.') + '</p>' +
       '<table><tr><th></th><th>Ride</th><th>FPS</th><th>Slowest 1%</th><th>Game code</th><th>Graphics</th><th>Draws</th>' + (r.before ? '<th>Change</th>' : '') + '</tr>' +
       r.rides.map(q => '<tr><td>' + (q.picture ? '<img alt="" src="' + q.picture + '">' : '') + '</td><td>' + esc(q.name) + (q.blank ? ' <em>blank picture</em>' : '') + '</td><td><b>' + Math.round(q.fps) + '</b></td><td>' + Math.round(q.low1) + '</td><td>' + q.js.toFixed(1) + ' ms</td><td>' + q.graphics.toFixed(1) + ' ms</td><td>' + q.draws + '</td>' + (r.before ? '<td>' + (was(q.id) ? pct(q.fps, was(q.id)) : '') + '</td>' : '') + '</tr>').join('') + '</table>' +
-      (r.features ? '<h3>What each feature costs</h3><p>On the clan road, where a frame takes ' + r.features.ms.toFixed(1) + ' ms. Differences under ' + Math.max(0.05, r.features.noise * 2).toFixed(2) + ' ms are too small to measure.</p><div class="db-cost">' + r.features.list.map(f => '<span>' + esc(f.name) + '</span><i><u style="width:' + Math.max(0, Math.min(100, f.share)) + '%"></u></i><b>' + f.ms.toFixed(2) + ' ms</b>').join('') + '</div>' : '');
+      (r.features ? '<h3>What each feature costs</h3><p>On the clan road, where a frame takes ' + r.features.ms.toFixed(1) + ' ms. Differences under ' + Math.max(0.05, r.features.noise * 2).toFixed(2) + ' ms are too small to measure.</p><div class="db-cost">' + r.features.list.map(f => '<span>' + esc(f.name) + '</span><i><u style="width:' + Math.max(0, Math.min(100, f.share)) + '%"></u></i><b>' + f.ms.toFixed(2) + ' ms</b>').join('') + '</div>' : '') + pics;
   }
   D.kit = { r1, r2, mean, safe, esc, gl, nextFrame, go, riders, groundAt, checkGl, hook, where };      // for checkup.js and playlog.js
   D.startBenchmark = only => { try { sessionStorage.setItem('mh.bench', only || '1'); location.reload(); } catch (e) { location.search = '?benchmark=1' + (only ? '&rides=' + only : ''); } };
@@ -592,9 +596,9 @@
     $('pt-log').innerHTML = moves.test.slice(-8).reverse().map(m => '<li' + (m.note ? ' class="bad"' : '') + '><b>' + esc(m.got.map(q => q.name).join(' + ') || 'Nothing') + '</b>' + (m.note ? ' (' + esc(m.note) + ')' : '') + ' from ' + esc(m.sent.map(q => q.name + ' ' + q.from + ' to ' + q.to).join(', ')) + '</li>').join('') || '<li>Your moves show up here.</li>';
   }
   const click = (id, f) => $(id).addEventListener('click', e => { e.currentTarget.blur(); f(e.currentTarget); });
-  click('diag-mark', b => { mark(); say(b, 'MARKED'); renderPage(true); }); click('diag-copy', copyReport); click('diag-save', saveReport); click('diag-bench-btn', () => D.startBenchmark()); click('diag-shots-btn', () => D.startBenchmark('pictures'));
+  click('diag-mark', b => { mark(); say(b, 'MARKED'); renderPage(true); }); click('diag-copy', copyReport); click('diag-save', saveReport); click('diag-bench-btn', () => D.startBenchmark());
   click('pt-copy', copyReport); click('pt-back', () => openPage('diag'));
-  click('db-copy', copyReport); click('db-save', saveReport); click('db-again', () => D.startBenchmark(bench.result && bench.result.shots ? 'pictures' : ''));
+  click('db-copy', copyReport); click('db-save', saveReport); click('db-again', () => D.startBenchmark(D.benchOnly));
   click('db-shots', async b => { say(b, 'PACKING'); await D.pictures.save(bench.result); say(b, 'SAVED TO YOUR DOWNLOADS'); });
   click('db-close', () => { if (/[?&]benchmark/.test(location.search)) location.href = location.pathname; else location.reload(); });
   $('diag-view').addEventListener('change', e => { setView(e.target.value); e.target.blur(); });
