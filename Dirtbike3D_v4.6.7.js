@@ -1,5 +1,5 @@
-// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.6.7.js | Version 4.6.7 | Built 2026-12-24 09:44 EST (America/New_York) | Author: James Bjarne Kilgus
-/* ============================================================================
+<// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.6.7.js | Version 4.6.7 | Built 2026-12-24 09:44 EST (America/New_York) | Author: James Bjarne Kilgus
+=/* ============================================================================
    3D DIRTBIKE HILLS
 
    VERSION RULE: GAME_VERSION below goes up by one on every update that changes the game files:
@@ -88,8 +88,8 @@ const MANUAL_SHIFT_COOLDOWN = 45;  // physics steps
 const CAMP = { obstacles: [], obsVersion: 0 };
 const BOT = { on: false, controls: null, god: false, auto: null, log: [] };
 function botEvent(type, msg) { if (!BOT.on) return; BOT.log.push({ t: Math.round(simTime * 100) / 100, type, msg }); if (BOT.log.length > 3000) BOT.log.shift(); }   // the bot's event log (does nothing in normal play)   // the test interface, see the BOT INTERFACE section near the end
-const GAME_VERSION = '4.6.7';        // shown on the title screen (see the version rule at the top of this file)
-const GRAVITY = 0.34;
+<const GAME_VERSION = '4.6.7';        // shown on the title screen (see the version rule at the top of this file)
+=const GRAVITY = 0.34;
 const BIKE_MASS = 2.5;             // heavier = engine/brake/drag forces change speed more slowly (more momentum feel)
 const DRIVE_FORCE = 0.22;          // wheel push per step in top gear at peak torque (shorter gears multiply it)
 const ROLLING_RESISTANCE = 0.0025; // constant slow-down per step while wheels touch the ground
@@ -5729,7 +5729,7 @@ function stepWarehouse() {
       if (!last.boosted) { last.boosted = true; dbgLog('Last squad rider gets +50% power'); }
     } else if (left.length === 0 && !W.bossWait && !aiRiders.some(r => r.ai.hostile && !r.ai.boss && !r.state.crashed && !r.dead)) {      // every rider is down before anyone got there: the Commander waits until you are near his warehouse
       W.bossWait = true; dbgLog('All riders down before the warehouse - the Commander waits for you to get within 300 units');
-      speakLine('Great job sugar. Now get to that warehouse at the end of the road!');
+      speakLine('Great job, sugar. Now get to that warehouse at the end of the road!');
     }
   }
   if (ms && !ms.done && W.bossWait && !W.bossSpawned && ps && !ps.crashed && warehouseBodyDist(ps.pos.x, ps.pos.z, WAREHOUSE2) <= 300) {
