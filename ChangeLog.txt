@@ -2,18 +2,19 @@ MOTO HUNTER - CHANGE LOG
 Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
-v4.6.4
+v4.6.5
 - New: tires can be shot out. Every enemy bike has two and every enemy truck four or more. A bike on a flat is slower and weaves with sparks flying off the rim, a front tire that blows at speed throws the rider off, and a truck loses some speed with every tire. Bosses keep going on theirs, just slower. Your own tires, and your friends', can't be shot out.
 - Hold the target button (F, B on a controller, LOCK on a phone) and the aim assist goes for the tires of your target; hold it again to go back to the rider. While a rise in the ground hides the tires, it aims at the rider as usual.
 - New weapon: Whistler rockets. One press fires three, one after another, and each flies dead straight the way the bike was pointing. They don't steer, so you aim with the bike. The rack on the left of the bike holds four loads and refills by itself; the little rockets beside the health bar show what is left.
 - Rockets are T on the keyboard and a ROCKET button on a phone. On a controller RB does both: it punches when an enemy is close enough, and fires rockets when nobody is. You can also give them a button of their own on the Controls page.
 - In the story, Rosie sells the Whistlers for 90 scrap after the first job. On a free ride they are on the bike from the start (Bike Setup has a box to take them off).
 
-v4.6.3
+v4.6.4
 - The whole game wears real photo textures now, with bumps that catch the light, and it has not been washed in years: flaking paint on the houses, tin with rust running down from the nails, crumbling brick, stained concrete, cracked asphalt, bark, and rock on the cliffs.
 - Bikes and riders are dirty: caked tires, chipped tanks and helmets, rusty pipes, and mud that gets thicker toward the ground. No two riders are dirty in the same places.
 - The ground is real grass, stony dirt, rock and snow, with dry and trampled patches. The bumps no longer stop in rings a little way from the bike.
 - The road's square asphalt patches are gone.
+- The Giant Tree's ramp has boards three times bigger, and its trunk bark three times bigger, so neither turns to clutter at speed.
 - New on the Graphics page: "Photo textures" turns all of it off for a slower computer. With the Phone preset it starts switched off. Opened straight from disk, without a web server, the game keeps its old plain surfaces, because browsers block the pictures there.
 - All 18 photos are free to use (CC0, from Poly Haven) and listed in CREDITS.md.
 - The rear gun has aim assist now, just like the front gun: with an enemy near its sights behind you, the shots lead them and converge on them. It works while you look behind, when you fire it blind with its own key, and for a pistol fired back over the shoulder. In a mission it finds whoever is chasing you by itself, even while your lock is on somebody in front.
@@ -21,6 +22,16 @@ v4.6.3
 - New: a rear-view mirror at the top of the screen, with a small crosshair where the rear gun points. It turns red when the aim assist has somebody. One button goes round: the whole mirror, only the glass, no mirror. That is N on the keyboard and D-pad down on a controller, and your choice is remembered. Looking behind hides it. On phones it starts switched off; the choice is on the Graphics page too.
 - Controller: LB fires the rear gun now, whether you look behind or not, like the 3 key. RB is the one punch button: it swings at the side the nearest enemy is on. Q and E on the keyboard still punch left and right. If you had changed LB or RB yourself, yours stay.
 - Controller: D-pad down used to switch the engine off and on, which was easy to do by accident. The engine switch is only on the keyboard now (I), unless you give it a button yourself on the Controls page.
+
+v4.6.3
+- Your rear tyre can lose its grip now. Cornering, gas and brake all share what it can hold. A hard corner holds by itself, and so does a hard corner with half throttle. Add more gas and the back end steps out, and it stays out until you ease off or straighten up. So how far you pull the trigger matters: just under the edge is the fastest way round, and past it you slide, turn sharper and lose a little speed.
+- Power turns: crawl, turn hard and open the throttle all the way, and the rear wheel spins and swings the bike round. A half turn takes about half the time it did.
+- Braking hard in a corner slides the back end out too. Half brake holds.
+- The 125 slides much more readily than the 80cc, short gears more than tall ones, light wheels over a crest more than loaded ones in a dip, and climbs give the rear tyre extra bite, so you can still steer up a hill at full gas. Packed trails and tire upgrades grip better than grass.
+- The gas and brake keys can't be eased, so on the keyboard the tyre gives you a little more room.
+- In a slide the front wheel points where you are going, the tyre throws dirt, the engine revs up, and the chase camera lets you see the bike hang out.
+- New: bad ground. Now and then there is a patch of loose, stony dirt with dry weeds, stones and sticks in it. It has little grip and it is a bit rough. You can see it coming, so go round it, cross it straight, or use it to slide. It is never on roads, near buildings or where you start.
+- The other riders ride as before. Steering without a slide is exactly as before.
 
 v4.6.2
 - The radio has real recorded voices now, the same on every computer and phone, instead of the browser's own speech. Rosie, Pike, Fuse, Sable, the Lynx, the Commander, Big Dell and the clan each have a voice of their own, with a CB radio sound on top. All 199 lines are recorded, the mission tips included.

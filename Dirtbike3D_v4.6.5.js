@@ -1,4 +1,4 @@
-// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.6.4.js | Version 4.6.4 | Built 2026-12-24 09:08 EST (America/New_York) | Author: James Bjarne Kilgus
+// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.6.5.js | Version 4.6.5 | Built 2026-12-24 09:13 EST (America/New_York) | Author: James Bjarne Kilgus
 /* ============================================================================
    3D DIRTBIKE HILLS
 
@@ -88,7 +88,7 @@ const MANUAL_SHIFT_COOLDOWN = 45;  // physics steps
 const CAMP = { obstacles: [], obsVersion: 0 };
 const BOT = { on: false, controls: null, god: false, auto: null, log: [] };
 function botEvent(type, msg) { if (!BOT.on) return; BOT.log.push({ t: Math.round(simTime * 100) / 100, type, msg }); if (BOT.log.length > 3000) BOT.log.shift(); }   // the bot's event log (does nothing in normal play)   // the test interface, see the BOT INTERFACE section near the end
-const GAME_VERSION = '4.6.4';        // shown on the title screen (see the version rule at the top of this file)
+const GAME_VERSION = '4.6.5';        // shown on the title screen (see the version rule at the top of this file)
 const GRAVITY = 0.34;
 const BIKE_MASS = 2.5;             // heavier = engine/brake/drag forces change speed more slowly (more momentum feel)
 const DRIVE_FORCE = 0.22;          // wheel push per step in top gear at peak torque (shorter gears multiply it)
@@ -126,6 +126,27 @@ function stickCurve(x, mph) {
   const c = STICK_CURVE, soft = c.slow + (c.fast - c.slow) * smoothstep01((mph - c.slowMph) / (c.fastMph - c.slowMph));
   return x * (1 - soft + soft * x * x);
 }
+// --- Losing the rear tyre (your own bike only; see updateSlide)
+// The rear tyre has one budget of grip, and cornering, throttle and brakes all spend from it. Inside the budget the bike goes exactly where the
+// bars point. Past it the back end steps out: the bike turns faster than it changes direction, until you ease off and the tyre bites again.
+const SLIDE = {
+  corner: 0.82,           // share of the budget a full-lock turn uses on grass: it holds by itself, with a little left for the throttle
+  power: 1.35, powerBend: 0.9, powerCurve: 1.25,   // what full throttle uses, by how strong the engine is in this gear (short gears spin the tyre, tall ones barely) and how far the trigger is pulled
+  brake: 1.05,            // what a full pull on the brakes uses
+  onOff: 0.86,            // the gas and brake KEYS (and cruise control) can't be eased, so they count for a little less
+  window: 0.4,            // how far over the budget it is a full slide (wider = more progressive)
+  hang: 0.12,             // a sliding tyre grips less than a rolling one, so you ease off a bit further to catch it than it took to lose it
+  mu: 0.72, muPower: 0.7, // the grip that all of this is measured on (grass), and how much other surfaces change it
+  climb: 1.3,             // uphill the weight sits back on the rear tyre: extra budget, by the steepness (so you can still steer on a climb)
+  rise: 0.13, fall: 0.07, // how quickly it lets go / bites again (per step)
+  rearHold: 0.035, frontHold: 0.09,   // sideways grip left in a full slide (share of normal)
+  swing: 0.25,            // extra turning in a full slide
+  pivot: 0.02,           // power turn: turning from the spinning wheel alone at walking pace (rad per step)
+  slowMph: 8, fastMph: 26,   // a power turn is all there below the first speed, gone above the second
+  spinLoss: 0.15, pivotLoss: 0.35,   // drive lost to a sliding tyre, and how much more in a power turn
+  carry: 0.75,            // sliding sideways turns into going forward again as the tyre bites; the rest of that speed is lost to the dirt
+  maxAngle: 0.7, maxPivot: 1.25,     // how far sideways the bike gets before the swing fades (rad), at speed / in a power turn
+};
 // --- How the bike and rider sit on a slope
 // A bike pushed fully flat against a hillside would sit exactly perpendicular to it (like a parked
 // bike). Real riders stay much closer to upright. 0 = stays vertical, 1 = flat against the ground.
@@ -1443,6 +1464,46 @@ function getSurfaceGrip(x, z) {
   return { staticMu: 0.72, kineticMu: 0.42, slick: false };   // Grass. `slick: true` (ice, mud, wet...) is the only way tyres may slide sideways
 }
 
+// ---- Bad ground: now and then a patch of loose, stony dirt with weeds growing out of it. It has little grip, and it is a bit rough.
+// The world is cut into big squares and each one may hold one patch, always in the same place. Only on open grass: never on roads, buildings,
+// steep slopes, rock or snow, and never right where you start.
+const BAD_GROUND = { cell: 230, chance: 0.8, radius: [13, 27], edge: 5, clear: 85, mu: 0.4, bump: 0.085, color: new THREE.Color(0x77714f), dark: new THREE.Color(0x45422f) };
+const badPatches = new Map();
+function badPatchIn(ci, cj) {
+  const key = ci * 65536 + cj;
+  let p = badPatches.get(key);
+  if (p === undefined) { if (badPatches.size > 20000) badPatches.clear(); badPatches.set(key, p = findBadPatch(ci, cj)); }
+  return p;
+}
+function findBadPatch(ci, cj) {
+  const B = BAD_GROUND, lv = currentLevel;
+  if (lv.noGrass || debrisHash(ci, cj, 71) > B.chance) return null;
+  const r = B.radius[0] + (B.radius[1] - B.radius[0]) * debrisHash(ci, cj, 72), room = r * 1.3 + 4;
+  const x = ci * B.cell + room + (B.cell - 2 * room) * debrisHash(ci, cj, 73), z = cj * B.cell + room + (B.cell - 2 * room) * debrisHash(ci, cj, 74);
+  if (Math.hypot(x - lv.spawn.x, z - lv.spawn.z) < B.clear + r) return null;
+  const y = lv.height(x, z);
+  if (y > lv.palette.rockStart - 10) return null;
+  for (let k = 0; k <= 8; k++) {                                 // the middle and eight points around the edge
+    const a = k * Math.PI / 4, px = k ? x + Math.cos(a) * room : x, pz = k ? z + Math.sin(a) * room : z;
+    if (k && Math.abs(lv.height(px, pz) - y) > room * 0.55) return null;
+    if (CAMP.bare && CAMP.bare(px, pz)) return null;
+    if (CAMP.grip && CAMP.grip(px, pz)) return null;
+    if (lv.id !== 'big') continue;
+    if (Math.min(warehouseEdgeDist(px, pz, WAREHOUSE), warehouseEdgeDist(px, pz, WAREHOUSE2)) < WAREHOUSE.padFlat + 20) return null;
+    if (roadQuery(px, pz) && ROADQ.d < ROAD.halfW + 6) return null;
+    if (Math.hypot(px - GT.cx, pz - GT.cz) < GT.padFlat) return null;
+  }
+  return { x, z, r, seed: Math.floor(debrisHash(ci, cj, 75) * 1e6) };
+}
+function badGround(x, z) {                                       // 0 = ordinary ground ... 1 = well inside a patch
+  const B = BAD_GROUND, p = badPatchIn(Math.floor(x / B.cell), Math.floor(z / B.cell));
+  if (!p) return 0;
+  const d = Math.hypot(x - p.x, z - p.z);
+  if (d > p.r * 1.3) return 0;
+  return smoothstep01((p.r * (0.7 + 0.6 * smoothNoise(x * 0.09 + p.seed, z * 0.09)) - d) / B.edge);      // a ragged edge
+}
+function badBump(x, z) { return (Math.sin(x * 1.9 + Math.sin(z * 0.7)) * Math.sin(z * 1.6 + Math.sin(x * 0.9)) - 0.2) * BAD_GROUND.bump; }
+
 // ---- 5c. Terrain coloring -------------------------------------------------
 
 const tempColor = new THREE.Color();
@@ -1461,6 +1522,10 @@ function getTerrainColor(height, x, z, trailScale = 1, palette = currentLevel.pa
   const c = TERRAIN_COLORS, p = palette;
   tempColor.copy(c.grassLow).lerp(c.grassHigh, Math.min(1, Math.max(0, (height - p.grassFrom) / p.grassRange)));
   if (getTrailValue(x, z) < TRAIL_THRESHOLD && height < p.trailMaxH) tempColor.lerp(c.dirt, 0.75 * trailScale);
+  if (trailScale > 0.5) {                                   // bad ground: dry dirt, blotchy (not on the far, coarse grids)
+    const bad = badGround(x, z);
+    if (bad > 0) { tempColor.lerp(BAD_GROUND.color, 0.9 * bad); tempColor.lerp(BAD_GROUND.dark, 0.8 * bad * smoothNoise(x * 0.21 + 7, z * 0.21 - 3)); }
+  }
   if (height > p.rockStart) tempColor.lerp(c.rock, Math.min(1, (height - p.rockStart) / p.rockRange));
   if (height > p.snowStart) {
     tempColor.lerp(c.snow, Math.min(0.92, (height - p.snowStart) / p.snowRange));
@@ -2289,6 +2354,65 @@ function getRockGeometry() { return _rockGeo || (_rockGeo = new THREE.Icosahedro
 
 const debrisLayers = GROUND_DETAIL.layers.map(createDebrisLayer);
 
+// ---- The weeds, sticks and stones of the bad ground ("5f")
+// One weed: a few bent stalks with ragged leaves and a dry seed head on top. White-ish here; every plant gets its own colour.
+function buildWeedGeometry() {
+  const pos = [], col = [], V = (...a) => new THREE.Vector3(...a), up = V(0, 1, 0);
+  const tri = (a, b, c, s) => { for (const o of [[a, b, c], [a, c, b]]) for (const p of o) { pos.push(p.x, p.y, p.z); col.push(s[0], s[1], s[2]); } };      // both sides
+  const strip = (a, b, w0, w1, side, s) => { const A = a.clone().addScaledVector(side, w0), B = a.clone().addScaledVector(side, -w0), C = b.clone().addScaledVector(side, w1), D = b.clone().addScaledVector(side, -w1); tri(A, B, C, s); tri(B, D, C, s); };
+  for (let k = 0; k < 5; k++) {
+    const h = q => debrisHash(k, q, 501), a = k * 1.257 + h(1), dir = V(Math.cos(a), 0, Math.sin(a)), side = V(-Math.sin(a), 0, Math.cos(a)), H = 0.62 + h(2) * 0.5, lean = 0.12 + h(3) * 0.3;
+    const at = t => V(0, 0, 0).addScaledVector(dir, 0.04 + lean * t * t).addScaledVector(up, H * t);
+    for (let i = 0; i < 3; i++) for (const sd of [side, dir]) strip(at(i / 3), at((i + 1) / 3), 0.016 - i * 0.004, 0.012 - i * 0.004, sd, [0.62 + i * 0.1, 0.56 + i * 0.1, 0.44 + i * 0.08]);
+    for (let i = 0; i < 5; i++) {                                // leaves, smaller toward the top, drooping
+      const t = 0.12 + i * 0.16, b = a + 1.9 * i + h(10 + i), L = (0.34 - 0.2 * t) * (0.7 + 0.6 * h(20 + i)), out = V(Math.cos(b), 0, Math.sin(b)), w = V(-Math.sin(b), 0.25, Math.cos(b)), p0 = at(t);
+      const p1 = p0.clone().addScaledVector(out, L * 0.5).addScaledVector(up, L * 0.3), p2 = p0.clone().addScaledVector(out, L).addScaledVector(up, L * (0.1 - 0.4 * h(30 + i))), g = 0.78 + 0.3 * h(40 + i);
+      strip(p0, p1, 0.01, 0.034, w, [g * 0.9, g, g * 0.78]); tri(p1.clone().addScaledVector(w, 0.034), p1.clone().addScaledVector(w, -0.034), p2, [g, g, g * 0.86]);
+    }
+    const c = at(1.0), r = 0.045 + 0.03 * h(5);                  // the seed head: a small spiky star
+    for (let i = 0; i < 7; i++) { const b = i * 0.898, e = (i % 3 - 0.6) * 0.8, q = c.clone().add(V(Math.cos(b) * Math.cos(e), Math.sin(e) + 0.35, Math.sin(b) * Math.cos(e)).multiplyScalar(r * 1.5)); const s = V(-Math.sin(b), 0, Math.cos(b)); tri(c.clone().addScaledVector(s, r * 0.5), c.clone().addScaledVector(s, -r * 0.5), q, [1.0, 0.92, 0.8]); }
+  }
+  const geo = new THREE.BufferGeometry(), n = new Float32Array(pos.length); for (let i = 1; i < n.length; i += 3) n[i] = 1;         // lit like the ground, as the grass is
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3)); geo.setAttribute('normal', new THREE.BufferAttribute(n, 3)); geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(col), 3));
+  return geo;
+}
+const WEED_COLORS = [0x5c5a34, 0x74654a, 0x4c5530, 0x7d6d50, 0x5f4c37, 0x47522e].map(c => new THREE.Color(c));
+const weedLayer = (() => {
+  const reach = GFX_PHONE ? 110 : 190, MAX = GFX_PHONE ? 500 : 1400, fade = new THREE.Vector2(reach * 0.75, reach), dummy = new THREE.Object3D();
+  const make = (geo, opt, n) => { const mat = new THREE.MeshStandardMaterial(Object.assign({ roughness: 0.96 }, opt)); addDebrisFade(mat, fade); const m = new THREE.InstancedMesh(geo, mat, n); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3); m.count = 0; m.frustumCulled = false; m.receiveShadow = false; scene.add(m); return m; };
+  const weeds = make(buildWeedGeometry(), { vertexColors: true }, MAX), stones = make(getRockGeometry(), { flatShading: true }, MAX), sticks = make(new THREE.CylinderGeometry(0.018, 0.035, 1, 5), {}, MAX >> 2);
+  let ci = 1e9, cj = 1e9;
+  const put = (m, x, y, z, rx, ry, rz, sx, sy, sz, c) => { if (m.count >= m.instanceMatrix.count) return; dummy.position.set(x, y, z); dummy.rotation.set(rx, ry, rz); dummy.scale.set(sx, sy, sz); dummy.updateMatrix(); m.setMatrixAt(m.count, dummy.matrix); m.setColorAt(m.count, c); m.count++; };
+  const plant = p => {
+    const n = Math.round(p.r * p.r * (GFX_PHONE ? 0.2 : 0.5)), R = new Float32Array(11), h = q => R[q], pick = (L, v) => L[Math.floor(v * L.length) % L.length];
+    let seed = p.seed;                                           // (the same plants in the same places every time)
+    for (let i = 0; i < n; i++) {
+      for (let q = 1; q < 11; q++) { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), seed | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); R[q] = ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
+      const a = h(1) * 6.283, d = Math.sqrt(h(2)) * p.r * 1.15, x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d;
+      if (badGround(x, z) < 0.35) continue;
+      const y = getDrawnTerrainHeight(x, z), kind = h(3);
+      if (kind < 0.52) { const s = 0.75 + h(4) * h(5) * 1.3; put(weeds, x, y - 0.03, z, (h(6) - 0.5) * 0.4, h(7) * 6.283, (h(8) - 0.5) * 0.4, s, s * (0.8 + 0.5 * h(9)), s, pick(WEED_COLORS, h(10))); }
+      else if (kind < 0.94) { const t = h(4), s = 0.07 + 0.3 * t * t * t; put(stones, x, y + s * 0.15, z, h(5) * 6.283, h(6) * 6.283, 0, s * 1.3, s * (0.6 + 0.4 * h(7)), s, pick(ROCK_COLORS, h(8))); }
+      else { const L = 0.6 + 1.1 * h(4); put(sticks, x, y + 0.06, z, Math.PI / 2 - 0.12 * h(5), h(6) * 6.283, 0, 1, L, 1, pick(HAY_COLORS, h(7)).clone().multiplyScalar(0.55)); }
+    }
+  };
+  return {
+    meshes: [weeds, stones, sticks],
+    reset() { ci = 1e9; },
+    update(px, pz) {                                             // refilled whenever you have moved some way: there are only ever a few patches in reach
+      const i = Math.floor(px / 24), j = Math.floor(pz / 24); if (i === ci && j === cj) return; ci = i; cj = j;
+      const B = BAD_GROUND.cell, near = [];
+      for (let a = Math.floor((px - reach - 40) / B); a <= Math.floor((px + reach + 40) / B); a++) for (let b = Math.floor((pz - reach - 40) / B); b <= Math.floor((pz + reach + 40) / B); b++) {
+        const p = badPatchIn(a, b); if (p) { const d = Math.hypot(p.x - px, p.z - pz) - p.r * 1.2 - 34; if (d < reach) near.push([d, p]); }
+      }
+      near.sort((a, b) => a[0] - b[0]);
+      for (const m of this.meshes) m.count = 0;
+      for (const [, p] of near) plant(p);
+      for (const m of this.meshes) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+    },
+  };
+})();
+
 function setGroundGrit(on) { groundDetail.grit.value = on ? 1 : 0; }
 function setGroundDetail(on) {
   groundDetail.enabled = on;
@@ -2298,6 +2422,7 @@ function setGroundDetail(on) {
 
 // Called every frame from the main loop
 function updateGroundDetail(px, pz) {
+  weedLayer.update(px, pz);                                       // (always there, whatever the Ground detail setting: they are how you spot the bad ground)
   if (!groundDetail.enabled) return;
   for (const layer of debrisLayers) layer.update(px, pz);
 }
@@ -3974,6 +4099,10 @@ function createBikeState(x, z, yaw = 0, bike = BIKES.b125) {
     leanModel: false,   // true for the player: the weight shift (not a direct nudge) raises the front wheel
     wheelSlip: 0,       // 0..1 how much the rear tyre is spinning beyond the ground speed (more power than grip)
 
+    slide: 0,           // 0..1 how far the rear tyre has lost its sideways grip (the player only, see updateSlide)
+    slipAngle: 0,       // while it slides: how far the bike points away from where it is going (rad, + = left)
+    rearLoad: 1, rearMu: SLIDE.mu, rearPull: 0,   // what the last step found at the rear tyre: weight on it, grip under it, engine push against what it can hold
+
     // Run status
     crashed: false,
     engineOn: true,        // the player can switch the engine off (key: engine)
@@ -4952,6 +5081,7 @@ function loadLevel(level) {
   skyUniforms.uCloudH.value = level.cloudHeight || CLOUD_HEIGHT;
   FOG_DENSITY = level.fogDensity || 0.00014;
   for (const ring of terrainLevels) ring.invalidate();          // every ring recomputes from the new heights
+  badPatches.clear(); weedLayer.reset();
   for (const layer of debrisLayers) layer.reset();
   clearBullets();
   resetPlayer();
@@ -5069,7 +5199,7 @@ function makeBarkMaterial(finer = 1) {
       diffuseColor.rgb *= mix(1.0, ${finer > 1 ? '0.25 + 1.5 * bH' : '0.55 + 0.9 * bH'}, bFade);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       if (bFade > 0.0) {
-        float gh = bH * ${finer > 1 ? '2.4 * smoothstep(0.06, 0.35, abs(dot(normal, normalize(vViewPosition))))' : '0.8'} * bFade;      // (flatter toward the trunk's outline, where bumps would only sparkle)
+        float gh = bH * ${finer > 1 ? (57.6 / finer).toFixed(1) + ' * smoothstep(0.06, 0.35, abs(dot(normal, normalize(vViewPosition))))' : '0.8'} * bFade;      // (flatter toward the trunk's outline, where bumps would only sparkle)
         vec3 sp = -vViewPosition;
         vec3 sx = dFdx(sp), sy = dFdy(sp);
         vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
@@ -6318,7 +6448,10 @@ function solveWheelPhysics(rider, mountWorld, prevComp, isRear, gas, brake, forw
   const rb = (ctl && ctl.rearBrake) || 0;                                               // rear brake: 0..1
   if (isRear) state.rearLock = 0;
 
-  const groundY = getTerrainHeight(mountWorld.x, mountWorld.z);
+  const mine = state === player.state;
+  let groundY = getTerrainHeight(mountWorld.x, mountWorld.z), bad = mine ? badGround(mountWorld.x, mountWorld.z) : 0;
+  if (bad > 0 && groundY > currentLevel.height(mountWorld.x, mountWorld.z) + 0.01) bad = 0;      // (on a bridge or a ramp the weeds are below you)
+  if (bad > 0) groundY += bad * badBump(mountWorld.x, mountWorld.z);
   const normal = getTerrainNormal(mountWorld.x, mountWorld.z);
 
   // Account for bike pitch/roll tilt along the suspension strut
@@ -6379,6 +6512,8 @@ function solveWheelPhysics(rider, mountWorld, prevComp, isRear, gas, brake, forw
     // Surface friction coefficients & normal load factor (G-force loaded in valleys)
     const grip = getSurfaceGrip(mountWorld.x, mountWorld.z);
     const normalLoad = Math.min(1.8, Math.max(0.25, springForce / 14.0));
+    const slide = mine ? state.slide : 0;
+    if (mine && isRear) { state.rearLoad += (normalLoad / 0.82 - state.rearLoad) * gainPerStep(0.15); state.rearMu = grip.staticMu + (BAD_GROUND.mu - grip.staticMu) * bad; state.rearPull = 0; state.climb = slopeForward.y; }      // (0.82: the bike standing still)
 
     // Longitudinal forces: engine torque through the gearbox, engine braking, wheel brakes.
     // Wheel push = torque x gearing: a shorter gear (lower top speed) multiplies it, just like
@@ -6394,6 +6529,7 @@ function solveWheelPhysics(rider, mountWorld, prevComp, isRear, gas, brake, forw
       state.climb = slopeForward.y;                              // how steep the ground is ahead, for the automatic gearbox
 
       const maxDrive = grip.staticMu * normalLoad * 0.72 / BIKE_MASS;
+      if (mine) state.rearPull = engineDrive / Math.max(1e-6, grip.staticMu * 0.82 * 0.72 / BIKE_MASS);
       // Past the tyres' grip the rear wheel spins. Extra power above the 200% default still helps a little
       // (the more power, the more the spinning tyre claws), so cranking the slider keeps paying off.
       const powerRatio = Math.max(1, setup.power * state.bike.powerScale / 2.0);
@@ -6405,6 +6541,10 @@ function solveWheelPhysics(rider, mountWorld, prevComp, isRear, gas, brake, forw
       }
       longForce *= gasAmt * (1 - 0.9 * rb);                      // half a trigger pull = half the push (on top of whatever the tyre could hold)
       state.wheelSlip *= gasAmt;
+      if (slide > 0) {                                           // a sliding tyre spins, and pushes less
+        longForce *= 1 - slide * (SLIDE.spinLoss + SLIDE.pivotLoss * powerTurn(forwardSpeed)) * clamp(1 - 2 * state.climb, 0, 1);
+        state.wheelSlip = Math.max(state.wheelSlip, 0.8 * slide * gasAmt);
+      }
       aLong += longForce;
       state.vel.addScaledVector(slopeForward, perStep(longForce));
       // Weight transfer: the drive force pushes at the ground, so it twists the bike about the rear contact patch
@@ -6452,8 +6592,10 @@ function solveWheelPhysics(rider, mountWorld, prevComp, isRear, gas, brake, forw
     if (!grip.slick || Math.abs(contactLateralVel) <= maxStaticLateral) {   // ordinary ground never lets a tyre slide sideways
       // Tyres bite harder the slower you go (a crawling bike should hold a hillside, not skate down it)
       const crawl = 1 - smoothstep01((Math.abs(forwardSpeed) - 4) / 10);
-      const holdGain = Math.max(grip.slick ? 0 : 0.6, 0.32 + 0.68 * crawl) * (1 - (isRear ? 0.93 : 0.8) * lockSlide);   // 1 = a crawling tyre grips completely; a locked rear tyre barely holds sideways
-      state.vel.addScaledVector(slopeRight, -contactLateralVel * gainPerStep(holdGain));
+      const holdGain = Math.max(grip.slick ? 0 : 0.6, 0.32 + 0.68 * crawl) * Math.min(1 - (isRear ? 0.93 : 0.8) * lockSlide, slide > 0 ? Math.pow(isRear ? SLIDE.rearHold : SLIDE.frontHold, slide) : 1);   // 1 = a crawling tyre grips completely; a locked rear tyre barely holds sideways
+      const bite = contactLateralVel * gainPerStep(holdGain);
+      state.vel.addScaledVector(slopeRight, -bite);
+      if (slide > 0 && forwardSpeed > 2) { const side = state.vel.dot(slopeRight); if (side * bite > 0) state.vel.addScaledVector(slopeForward, SLIDE.carry * slide * Math.min(Math.abs(side * bite) / forwardSpeed, Math.abs(bite))); }
 
       // Static friction also stops the bike from SHUFFLING sideways: undo the sideways distance it
       // just moved (only while crawling and inside the grip limit, so real slides are untouched)
@@ -6462,7 +6604,7 @@ function solveWheelPhysics(rider, mountWorld, prevComp, isRear, gas, brake, forw
         const sideLen = Math.hypot(sideX, sideZ);
         if (sideLen > 1e-6) {
           const moved = (state.lastMove.x * sideX + state.lastMove.z * sideZ) / sideLen;
-          const anchor = crawl * 0.5;   // a share of each step's sideways movement, so it is the same at any step rate
+          const anchor = crawl * 0.5 * (1 - slide);   // a share of each step's sideways movement, so it is the same at any step rate
           state.pos.x -= (sideX / sideLen) * moved * anchor;
           state.pos.z -= (sideZ / sideLen) * moved * anchor;
         }
@@ -6491,6 +6633,35 @@ function solveWheelPhysics(rider, mountWorld, prevComp, isRear, gas, brake, forw
   return { comp: prevComp * decayPerStep(0.85), grounded: false, sliding: false };
 }
 
+const powerTurn = speed => 1 - smoothstep01((Math.abs(speed) * MPH_PER_UNIT - SLIDE.slowMph) / (SLIDE.fastMph - SLIDE.slowMph));       // 1 at walking pace .. 0 at speed
+// How much of the rear tyre's grip the rider is asking for, and what happens when that is too much (see SLIDE).
+//   bars: how far the bars are over, -1..1 of what they can do at this speed. Returns the extra turning for this step (rad).
+// Nothing here pushes the bike around: it only lets go of the sideways grip (solveWheelPhysics) and swings the back end out. The drift is what is left:
+// the bike keeps going where it was going while the wheel drives it where it points now.
+function updateSlide(state, controls, forwardSpeed, bars) {
+  const S = SLIDE, speed = Math.hypot(state.vel.x, state.vel.z), slow = powerTurn(speed), going = smoothstep01((speed - 0.6) / 1.4);
+  const angle = speed > 0.6 ? wrapAngle(state.yaw - Math.atan2(state.vel.x, state.vel.z)) : 0;
+  let want = 0;
+  if (state.rearGround && forwardSpeed > -0.4 && !(state.rearLock > 0.3)) {
+    const keys = controls.kGas || controls.kBrake || player.cruise ? S.onOff : 1;
+    const s = forwardSpeed * POSITION_STEP, env = PLAYER_STEERING.gripBase + PLAYER_STEERING.gripGain * smoothstep01(Math.abs(forwardSpeed) / PLAYER_STEERING.gripSpeed);
+    const corner = S.corner * Math.min(1, s * s * Math.abs(Math.tan(state.steerAngle)) / state.wheelBase / env);
+    const gas = controls.gas ? Math.pow(controls.gasAmt !== undefined ? controls.gasAmt : 1, S.powerCurve) * S.power * (1 - Math.exp(-S.powerBend * state.rearPull)) : 0;
+    const brake = controls.brake && forwardSpeed > 1 ? (controls.brakeAmt !== undefined ? controls.brakeAmt : 1) * S.brake : 0;
+    const budget = Math.pow(state.rearMu / S.mu, S.muPower) * Math.sqrt(clamp(state.rearLoad, 0.35, 1.3)) * (1 + S.climb * clamp(state.climb || 0, 0, 0.6)) * (1 - S.hang * state.slide);
+    const turning = Math.max(smoothstep01((Math.abs(bars) - 0.1) / 0.35), state.slide * smoothstep01(Math.abs(angle) / 0.25));      // straight ahead a spinning wheel just spins
+    want = smoothstep01((Math.hypot(corner, Math.max(gas, brake) * keys) / budget - 1) / S.window) * turning;
+  }
+  state.slide += (want - state.slide) * gainPerStep(want > state.slide ? S.rise : S.fall);
+  if (state.slide < 0.002) state.slide = 0;
+  state.slipAngle += (clamp(angle, -1.4, 1.4) * going * Math.min(1, state.slide * 3) - state.slipAngle) * gainPerStep(0.15);
+  if (!state.slide || !state.rearGround) return 0;
+  const most = S.maxAngle + (S.maxPivot - S.maxAngle) * slow, out = angle * Math.sign(bars) * going;       // out: how far it already hangs out on this side
+  const room = 1 - smoothstep01((out - most + 0.25) / 0.5);
+  const gasAmt = controls.gas ? (controls.gasAmt !== undefined ? controls.gasAmt : 1) : 0;
+  return state.slide * room * (S.swing * state.yawRate + S.pivot * TICK_SCALE * slow * gasAmt * bars);
+}
+
 // Handlebar steering -> turning -> lean.
 //  1. The key moves the handlebars. How far they can turn shrinks with speed: the tyres can only
 //     hold so much sideways acceleration, and that is all a fast corner ever needs.
@@ -6513,6 +6684,7 @@ function applySteeringAndLean(state, controls, forwardSpeed) {
   // 2. Bars -> turning
   const tanBars = Math.tan(state.steerAngle);
   state.yawRate = s * tanBars / state.wheelBase * (1 + (state.rearLock > 0.3 ? 0.5 : 0));   // a locked rear wheel lets the back end swing round faster
+  if (state === player.state) state.yawRate += updateSlide(state, controls, forwardSpeed, clamp(state.steerAngle / maxBarAngle, -1, 1));
   state.yaw += state.yawRate;
 
   // 3. Turning -> lean (cornering force over gravity, softly limited so it never tips over)
@@ -6582,7 +6754,7 @@ function solveWheels(rider, controls, forward, rightVec) {
 function updateDrivetrain(rider, controls, forwardSpeed, rearRes, frontRes) {
   const state = rider.state;
   const gas = controls.gas;
-  const currentMph = Math.max(0, forwardSpeed * MPH_PER_UNIT);
+  const currentMph = Math.max(0, forwardSpeed * MPH_PER_UNIT), sliding = state.slide > 0.15;
   const groundSpin = forwardSpeed * 0.08;   // wheel spin per step that matches the ground speed
   if (state.shiftCooldown > 0) state.shiftCooldown--;
 
@@ -6612,7 +6784,7 @@ function updateDrivetrain(rider, controls, forwardSpeed, rearRes, frontRes) {
       // On a climb the gearbox stays in the gear that can hold the hill: no change up into a gear too weak for it, and a change down as soon as this one is
       const bike = state.bike, setup = rider.setup, hill = GRAVITY * Math.max(0, state.climb || 0) + ROLLING_RESISTANCE / BIKE_MASS;
       const holds = gear => getWheelDrive(bike, setup, gear, getGearRpm(bike, setup, gear, currentMph)) > hill * 1.08;
-      if (gas && state.rpm > AUTO_UPSHIFT_RPM && state.gear < bike.gears) {
+      if (gas && (sliding ? Math.min(state.rpm, targetRpm) : state.rpm) > AUTO_UPSHIFT_RPM && state.gear < bike.gears) {
         if (state.climb < 0.06 || holds(state.gear + 1)) {
           state.gear++;
           state.shiftCooldown = stepsFor(AUTO_SHIFT_COOLDOWN);
@@ -7108,14 +7280,14 @@ function syncBikeMeshes(rider, euler, forwardSpeed) {
     -(state.restLength - state.frontComp),
     state.wheelBase / 2
   );
-  model.frontWheel.hub.rotation.set(0, state.steerAngle * 0.6 + state.steerInput * STEERING.barDisplay, sideDeflection * 0.8);
+  const drawnBars = state.steerAngle * 0.6 + state.steerInput * STEERING.barDisplay - clamp(state.slipAngle, -0.75, 0.75) * 0.9;      // in a slide the front wheel keeps pointing where the bike is going
+  model.frontWheel.hub.rotation.set(0, drawnBars, sideDeflection * 0.8);
   model.frontWheel.spin.rotation.x = state.frontSpin;
   if (rider.tires) CAMP.drawTires(rider);
   updateSwingarm(model);
 
   // Front fork aligned with steering angle and compression
   model.frontFork.position.set(0, 0.35 - state.frontComp * 0.5, 1.09);
-  const drawnBars = state.steerAngle * 0.6 + state.steerInput * STEERING.barDisplay;
   model.frontFork.rotation.set(-0.35, drawnBars, 0, 'YXZ');
   model.handlebar.rotation.set(0, drawnBars, 0);
 
@@ -7434,6 +7606,7 @@ function updateChaseCamera(forward) {
   const state = player.state;
   if (viewMode) { camBase = null; updateFirstPersonCamera(); return; }
 
+  const camYaw = state.yaw - state.slipAngle * 0.6;                  // in a slide the camera looks more along the way you are going, so you see the bike hang out
   // Carry the camera along with the bike. A share of the bike's movement is carried (1 = all of it); the rest is left to the smoothing,
   // which is what pulls the camera back at speed. The slider sets the share: left = stays close, right = trails by a quarter of the old full lag.
   const carry = 1 - camSettings.zoom;
@@ -7443,7 +7616,7 @@ function updateChaseCamera(forward) {
 
   const turn = Math.PI * look.amt;                                  // looking behind swings the camera round to the front of the bike
   const orbK = 1 - look.amt, orbYaw = camOrbit.yaw * orbK, orbPitch = camOrbit.pitch * orbK;     // looking behind straightens out a dragged camera first, so it really looks behind you instead of just flipping 180 degrees from the odd angle
-  const idealCamOffset = cfg.offset.clone().multiplyScalar(CAM_DISTS[player.glider.on ? gliderCamIdx : camDistIdx].k).applyAxisAngle(_camX, orbPitch).applyAxisAngle(WORLD_UP, state.yaw + turn + orbYaw);
+  const idealCamOffset = cfg.offset.clone().multiplyScalar(CAM_DISTS[player.glider.on ? gliderCamIdx : camDistIdx].k).applyAxisAngle(_camX, orbPitch).applyAxisAngle(WORLD_UP, camYaw + turn + orbYaw);
   const idealCamPos = state.pos.clone().add(idealCamOffset);
   const minCamHeight = getTerrainHeight(idealCamPos.x, idealCamPos.z) + cfg.minHeightAboveGround;
   if (idealCamPos.y < minCamHeight) idealCamPos.y = minCamHeight;
@@ -7452,7 +7625,7 @@ function updateChaseCamera(forward) {
   camera.position.copy(camPos);
 
   const idealLook = state.pos.clone()
-    .add(forward.clone().applyAxisAngle(WORLD_UP, turn).multiplyScalar(cfg.lookAhead * clamp(1 - Math.abs(orbYaw) / 0.6, 0, 1)))   // dragged round the bike: aim at the bike itself
+    .add(forward.clone().applyAxisAngle(WORLD_UP, turn - state.slipAngle * 0.6).multiplyScalar(cfg.lookAhead * clamp(1 - Math.abs(orbYaw) / 0.6, 0, 1)))   // dragged round the bike: aim at the bike itself
     .add(new THREE.Vector3(0, cfg.lookHeight, 0));
   if (camSnap) { camLook.copy(idealLook); camSnap = false; } else camLook.lerp(idealLook, gainPerStep(cfg.lookLerp));
   camera.lookAt(camLook);
@@ -7951,6 +8124,18 @@ function layWheelTrack(track, x, z, grounded) {
   track.z = z;
 }
 
+// A sliding, spinning tyre throws dirt out behind it
+function throwRoost(x, z, s) {
+  const n = 2 + Math.round(3 * s.slide), first = puffs.next, spin = 2.5 + 6 * s.wheelSlip, fx = -Math.sin(s.yaw) * spin, fz = -Math.cos(s.yaw) * spin;
+  spawnPuffs(x, getTerrainHeight(x, z) + 0.1, z, n, 'dirt');
+  for (let k = 0; k < n; k++) {
+    const i = (first + k) % MAX_PUFFS, r = 0.5 + Math.random() * 0.8, dust = k === 0;            // clods, and one soft puff of dust that hangs in the air
+    puffs.vel[i * 3] = puffs.vel[i * 3] * 1.8 + fx * r + s.vel.x * 2; puffs.vel[i * 3 + 1] *= dust ? 0.4 : 0.8 + 0.7 * s.slide; puffs.vel[i * 3 + 2] = puffs.vel[i * 3 + 2] * 1.8 + fz * r + s.vel.z * 2;
+    if (dust) { puffs.size[i] = 0.55; puffs.grow[i] = 2.6; puffs.alpha[i] = 0.2 + 0.25 * s.slide; puffs.buoy[i] = 5.6; puffs.life[i] = puffs.maxLife[i] = 0.9 + 0.5 * Math.random(); }
+    else puffs.size[i] *= 1.3 + Math.random();
+  }
+}
+
 // Where a wheel touches the ground is straight below its hub
 const _hubWorld = new THREE.Vector3();
 
@@ -7960,6 +8145,8 @@ function layRiderTracks(rider, euler, rearGrounded, frontGrounded) {
   _hubWorld.set(0, -(s.restLength - s.rearComp), -s.wheelBase / 2).applyEuler(euler).add(s.pos);
   layWheelTrack(rider.trails.rear, _hubWorld.x, _hubWorld.z, rearGrounded);
   if (s.rearLock > 0.3 && rearGrounded && s.vel.length() > 3 && (s.skidT = (s.skidT || 0) + 1) % 5 === 0) spawnPuffs(_hubWorld.x, getTerrainHeight(_hubWorld.x, _hubWorld.z) + 0.05, _hubWorld.z, 2, 'dirt');   // the skidding tyre kicks up dirt
+
+  else if (s.slide > 0.15 && rearGrounded && (s.skidT = (s.skidT || 0) + 1) % 4 === 0) throwRoost(_hubWorld.x, _hubWorld.z, s);
 
   _hubWorld.set(0, -(s.restLength - s.frontComp), s.wheelBase / 2).applyEuler(euler).add(s.pos);
   layWheelTrack(rider.trails.front, _hubWorld.x, _hubWorld.z, frontGrounded);
@@ -8321,7 +8508,7 @@ function stepBossGlide(rider) {
 // its own shade, so the deck never visibly repeats, and on a deck (width > 0, in world units) the riding line is worn pale, dirt collects in
 // patches and moss creeps in from the edges. The geometry's uv is in world units / PLANK_TILE: u along the boards, v across them.
 // Until the photos have loaded (or if the game was opened straight from disk, where browsers refuse them) it is the plain color it always was.
-const PLANK_TILE = 7;
+const PLANK_TILE = 21;                                    // boards about 1.6 wide: any finer and they turn to clutter at speed
 const plankTex = { on: { value: 0 }, map: null, normal: null };
 function makePlankMaterial(color, width = 0, moss = 0) {
   if (!plankTex.map) {
@@ -8408,7 +8595,7 @@ function makePlankMaterial(color, width = 0, moss = 0) {
   const beamMat = makePlankMaterial(0x7d5f40), underMat = makePlankMaterial(0x5e4630), sideMat = makePlankMaterial(0x6f5338);
   const P = (rho, phi, y) => [GT.cx + Math.cos(phi) * rho, y, GT.cz + Math.sin(phi) * rho];
   // trunk: the bark shader, one instance, stands to the foot of the crowns; above that a plain core carries the ramp up through the needles
-  const trunkG = new THREE.CylinderGeometry(0.65 * 0.97, 0.65, 4, 48, 8), bark = makeBarkMaterial(24);
+  const trunkG = new THREE.CylinderGeometry(0.65 * 0.97, 0.65, 4, 48, 8), bark = makeBarkMaterial(8);
   const trunk = new THREE.InstancedMesh(trunkG, bark, 1);
   trunk.setMatrixAt(0, new THREE.Matrix4().compose(new THREE.Vector3(GT.cx, y0 + 2 * (R / 0.65), GT.cz), new THREE.Quaternion(), new THREE.Vector3(R / 0.65, R / 0.65, R / 0.65)));
   add(trunk, false);
@@ -8425,7 +8612,7 @@ function makePlankMaterial(color, width = 0, moss = 0) {
     under.push([P(R, phi, yi - 5), P(out, phi, yo - 5)]); underIn.push([P(R - 55, phi, yi - 5), P(R, phi, yi - 5)]);
     face.push([P(out, phi, yo - 5), P(out, phi, yo)]);
   }
-  band(top, makePlankMaterial(0x9b7a52, GT.Wr, 0.9)); band(topIn, gritty(solid(0x6a543a), { photo: SURF.plank, size: 9, bump: 1.4, mud: 0.4, world: true })); band(under, underMat); band(underIn, underMat); band(face, sideMat, true);
+  band(top, makePlankMaterial(0x9b7a52, GT.Wr, 0.9)); band(topIn, gritty(solid(0x6a543a), { photo: SURF.plank, size: 27, bump: 1.4, mud: 0.4, world: true })); band(under, underMat); band(underIn, underMat); band(face, sideMat, true);
   // A timber along the open edge, a hand high (it is only for the eye: you ride off over it as before), with a gap where an exit road leaves
   const atExit = th => GT.exits.some(e => th >= e.th0 && th <= e.th1 && Math.abs((e.th0 + e.th1) / 2 - th) * out < GT.stripHalf + 2);
   const KERB = 0.28, KW = 1.1;
