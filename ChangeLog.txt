@@ -2,6 +2,11 @@ MOTO HUNTER - CHANGE LOG
 Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
+v4.6.9
+- New: little wheelies. Hold back on the left stick (or the touch stick) and accelerate from a slower speed, and the front wheel comes up. How high depends on how far you lean, how much gas you give and how hard the bike pulls. Ease off either one and it sets down again, and it comes down by itself as you pick up speed. It can't throw you off.
+- You can still turn a little while the front wheel is up, about a third as sharply as on two wheels. Coming down gives you the full turn back.
+- A wheelie is for show: it doesn't make the bike accelerate or climb better. The wheelie button is still the hard pull.
+
 v4.6.6
 - The voices take their time now. There is a real pause after every sentence and exclamation, a longer one where a line trails off, and a short breath at commas. The Lynx and Sable take longer ones; Fuse and the clan hurry.
 - Everybody on the radio talks more like the outskirts: "They've got Pike! Stay on 'em!" instead of "They have Pike! Stay on them!". The captions say the same words.
