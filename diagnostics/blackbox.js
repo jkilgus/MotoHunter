@@ -1,4 +1,4 @@
-// MOTO HUNTER - diagnostics, part 1 of 2: the problem list (loaded before the game, so nothing that goes wrong while loading is missed)
+// MOTO HUNTER - diagnostics, part 1: the problem list (loaded before the game, so nothing that goes wrong while loading is missed)
 /* ============================================================================
    Collects everything that goes wrong: script errors, files that didn't load, and errors or warnings that three.js and the browser
    print to the console (shader errors come out there). The same problem seen again is counted, not listed twice.

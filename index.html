@@ -1,4 +1,4 @@
-<!-- MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.5.6.html | Version 4.5.6 | Built 2026-12-23 15:41 EST (America/New_York) | Author: James Bjarne Kilgus | needs Dirtbike3D_v4.5.6.js, plus the music and sound folders, next to it -->
+<!-- MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.5.7.html | Version 4.5.7 | Built 2026-12-23 15:41 EST (America/New_York) | Author: James Bjarne Kilgus | needs Dirtbike3D_v4.5.7.js, plus the music and sound folders, next to it -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -499,8 +499,8 @@
     }
   </style>
   <!-- The story campaign, the title screen and the garage wear the 1970s look in this file -->
-  <link rel="stylesheet" href="campaign/campaign.css?v=4.5.6">
-  <link rel="stylesheet" href="diagnostics/diagnostics.css?v=4.5.6">
+  <link rel="stylesheet" href="campaign/campaign.css?v=4.5.7">
+  <link rel="stylesheet" href="diagnostics/diagnostics.css?v=4.5.7">
 
   <!-- Three.js r128 exposes a global THREE used by Dirtbike3D.js -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -807,14 +807,24 @@
         <button id="diag-save" class="secondary">SAVE REPORT FILE (WITH PICTURES)</button>
       </div>
       <div class="opt-group">
+        <div class="opt-title">Check-up</div>
+        <p>Tests the whole game by itself: graphics glitches, frame rate, every mission, riders and roads. It takes a few minutes and ends your ride.</p>
+        <button id="diag-bench-btn" class="secondary">RUN CHECK-UP</button>
+      </div>
+      <div class="opt-group">
         <div class="opt-title">Speed</div>
         <p id="diag-speed"></p>
-        <button id="diag-bench-btn" class="secondary" title="The page reloads, rides seven fixed routes and measures them">RUN BENCHMARK (ENDS YOUR RIDE)</button>
         <label class="check-row">Show while riding (F3) <select id="diag-view"><option value="off">Nothing</option><option value="speed">Speed</option><option value="ride">Ride and riders</option><option value="pad">Controller</option></select></label>
       </div>
       <div class="opt-group">
         <div class="opt-title">Controller</div>
         <button id="diag-pad-btn" class="secondary" data-page="padtest">TEST CONTROLLER</button>
+      </div>
+      <div class="opt-group">
+        <div class="opt-title">Play log</div>
+        <p id="diag-play"></p>
+        <p>Kept on this device only, to see where missions are too hard. It goes along in a report.</p>
+        <button id="diag-play-clear" class="secondary">CLEAR PLAY LOG</button>
       </div>
       <div class="opt-group">
         <div class="opt-title" id="diag-problem-count">Problems found</div>
@@ -836,8 +846,8 @@
     </div>
   </div>
   <div id="diag-bench">
-    <div class="db-run"><b>Benchmark</b><span id="db-status"></span><i><u id="db-bar"></u></i><small>Leave this tab open and in front. Esc stops it.</small></div>
-    <div class="db-done"><h2>BENCHMARK</h2><div id="db-out"></div><div class="db-acts"><button id="db-copy">COPY REPORT</button><button id="db-save">SAVE REPORT FILE</button><button id="db-again">RUN AGAIN</button><button id="db-close">BACK TO THE GAME</button></div></div>
+    <div class="db-run"><b>Check-up</b><span id="db-status"></span><i><u id="db-bar"></u></i><small>Leave this tab open and in front. Esc stops it.</small></div>
+    <div class="db-done"><h2>CHECK-UP</h2><div id="db-out"></div><div class="db-acts"><button id="db-copy">COPY REPORT</button><button id="db-save">SAVE REPORT FILE</button><button id="db-again">RUN AGAIN</button><button id="db-close">BACK TO THE GAME</button></div></div>
   </div>
 
   <div id="page-settings" class="overlay">
@@ -926,7 +936,7 @@
       </div>
     </div>
     <button id="title-full" title="Fullscreen">&#x26F6; FULLSCREEN</button>
-    <div id="title-foot"><span>&copy; MOTO HUNTER</span><span id="title-hint">PRESS ANY KEY</span><span><b id="title-version">v4.5.6</b> &bull; 1 PLAYER</span></div>
+    <div id="title-foot"><span>&copy; MOTO HUNTER</span><span id="title-hint">PRESS ANY KEY</span><span><b id="title-version">v4.5.7</b> &bull; 1 PLAYER</span></div>
   </div>
 
   <!-- Level select: 4 tiles per page -->
@@ -971,14 +981,16 @@
   </div>
   <div id="t-rotate"><div>&#x21BB;</div>Turn your phone sideways to ride</div>
 
-  <script src="diagnostics/blackbox.js?v=4.5.6" defer></script>
-  <script src="Dirtbike3D_v4.5.6.js" defer></script>
-  <script src="campaign/kit.js?v=4.5.6" defer></script>
-  <script src="campaign/engine.js?v=4.5.6" defer></script>
-  <script src="campaign/props.js?v=4.5.6" defer></script>
-  <script src="campaign/maps.js?v=4.5.6" defer></script>
-  <script src="campaign/missions.js?v=4.5.6" defer></script>
-  <script src="campaign/ui.js?v=4.5.6" defer></script>
-  <script src="diagnostics/diagnostics.js?v=4.5.6" defer></script>
+  <script src="diagnostics/blackbox.js?v=4.5.7" defer></script>
+  <script src="Dirtbike3D_v4.5.7.js" defer></script>
+  <script src="campaign/kit.js?v=4.5.7" defer></script>
+  <script src="campaign/engine.js?v=4.5.7" defer></script>
+  <script src="campaign/props.js?v=4.5.7" defer></script>
+  <script src="campaign/maps.js?v=4.5.7" defer></script>
+  <script src="campaign/missions.js?v=4.5.7" defer></script>
+  <script src="campaign/ui.js?v=4.5.7" defer></script>
+  <script src="diagnostics/diagnostics.js?v=4.5.7" defer></script>
+  <script src="diagnostics/checkup.js?v=4.5.7" defer></script>
+  <script src="diagnostics/playlog.js?v=4.5.7" defer></script>
 </body>
 </html>

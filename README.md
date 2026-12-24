@@ -103,21 +103,22 @@ Open **Diagnostics** from the pause menu or **Settings**.
 - **F8** marks a moment when something looks wrong, with a picture. **F3** shows live numbers while you ride.
 - **Copy report** puts everything in one block of text: the device, problems found, frame rate, stutters and their likely cause, controller details and your settings. It leaves out player names and saved games. **Save report file** adds the pictures.
 - **Test controller** shows what a controller really sends and what the game does with it.
-- **Run benchmark** rides seven fixed routes and measures what each graphics feature costs. Results are kept on your device, so a run can be compared with the one before.
+- **Run check-up** tests the whole game by itself, in a few minutes. It looks for graphics glitches (flicker, surfaces fighting, holes in the ground, pop-in, black areas, a hidden bike) on every level and in every part of every mission, watches for stuck or sunken riders, measures the roads, checks the music files, and measures the frame rate on seven fixed routes and what each graphics feature costs. The results page shows a picture of each glitch. Results are kept on your device, so a run can be compared with the one before.
+- **Play log** remembers how missions really go: tries, wins, fails and why, how long each part takes, and where you crash or get stuck. It stays on your device, holds no player names, only leaves it inside a report you send, and can be cleared.
 
-For scripts: `?benchmark=1` runs the benchmark when the page opens (`&rides=wavy,town,features` picks parts of it), and `DIAG.bench.result`, `DIAG.report()` and `DIAG.text()` hold the results.
+For scripts: `?benchmark=1` runs the check-up when the page opens (`&rides=wavy,town,features,glitches,missions,roads,sound` picks parts of it, and `&views=0-9` some of the places), and `DIAG.bench.result`, `DIAG.report()` and `DIAG.text()` hold the results.
 
 ## Files
 
 - `index.html` is the page, with the menus and the on-screen display.
-- `Dirtbike3D_v4.5.6.js` is the game itself: terrain, physics, riders, AI, weapons and the first mission.
+- `Dirtbike3D_v4.5.7.js` is the game itself: terrain, physics, riders, AI, weapons and the first mission.
 - `campaign/` holds the story:
   - `missions.js` is missions 2 to 10, written as short scripts: places, waves, radio lines and cutscenes. Start here to change a mission.
   - `engine.js` runs them: enemy behavior, radar, targeting, radio voices, trucks, jets, checkpoints.
   - `maps.js` adds Saltwell, the drive-in, the mountain fort, Red Quarry and Snowline Pass to the world.
   - `props.js` and `kit.js` are the buildings, trucks, signs and people, and the small toolkit that builds them.
   - `ui.js` and `campaign.css` are the title screen, road map, story cards, garage and receipts.
-- `diagnostics/` holds the reports, checks, controller test and benchmark. It wraps the game's functions from outside, so the game runs without it.
+- `diagnostics/` holds the reports, checks, controller test, check-up and play log. It wraps the game's functions from outside, so the game runs without it.
 - `music/` and `sound/` hold the soundtrack and the title voice.
 - `manifest.json` and `icons/` let phones add the game to the home screen.
 - `ChangeLog.txt` lists what changed in each version.

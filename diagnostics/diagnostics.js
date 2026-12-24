@@ -1,4 +1,4 @@
-// MOTO HUNTER - diagnostics, part 2 of 2 (loaded last, after the game and the campaign)
+// MOTO HUNTER - diagnostics, part 2 (loaded after the game and the campaign; checkup.js and playlog.js follow)
 /* ============================================================================
    Finds out what the game is doing and what is wrong with it. It hooks into the game from outside by wrapping its functions, so the
    game files know nothing about it and the game still runs if this folder is missing.
@@ -9,7 +9,7 @@
      4. On-screen readout (F3): performance, ride, controller
      5. Marks (F8): a picture and the state of the game at the moment something looked wrong
      6. Reports: everything above as text to paste, or as a file
-     7. Benchmark: fixed rides, each frame timed to the end, and what each graphics feature costs
+     7. Benchmark: fixed rides, each frame timed to the end, and what each graphics feature costs, then the check-up (checkup.js)
      8. The Diagnostics page and the Controller test page
 
    For scripts and tests: DIAG.report() gives everything as an object, DIAG.text() as text, and opening the page with ?benchmark=1 runs
@@ -55,6 +55,8 @@
   document.addEventListener('visibilitychange', () => { box.hidden = performance.now(); });
   window.addEventListener('focus', () => { box.hidden = performance.now(); });
   info.autoReset = false;                                  // counted per frame, not per pass (one frame draws the shadow maps, the reflections and the picture)
+  const realRender = renderer.render;                      // ...but three.js also uses this counter to see which shapes changed since the last pass, so it still has to go up with every pass
+  renderer.render = function (...a) { info.render.frame++; return realRender.apply(this, a); };
 
   // Graphics card time: only some browsers tell (Chrome on a computer does). Read back a few frames later
   const gpuTimer = { ext: renderer.capabilities.isWebGL2 ? gl.getExtension('EXT_disjoint_timer_query_webgl2') : null, wait: [], free: [], last: 0, on: false };
@@ -89,6 +91,7 @@
       ring.ms[i] = ms; ring.js[i] = box.lastJs; ring.gpu[i] = gpuTimer.last; ring.calls[i] = Math.min(65535, info.render.calls); ring.tris[i] = info.render.triangles; ring.ride[i] = riding() ? 1 : 0;
       if (riding()) { box.realMs += ms; box.lostMs += Math.max(0, ms - MAX_FRAME_TIME * 1000); noteStutter(ms); }
       box.frames++;
+      if (riding() && !D.bench.running) for (const f of D.onFrame) f(ms);
       for (const p of PARTS) { p.total += p.now; p.recent += p.now * 0.05 - p.recent * 0.05; if (p.now > p.worst) p.worst = p.now; }
     }
     box.lastJs = js;
@@ -120,7 +123,8 @@
       if (ms > 30 && fn !== 'loadLevel') { box.loads.push({ t: secs(), what: (a[0] && a[0].name) || fn, ms: Math.round(ms) }); if (box.loads.length > 20) box.loads.shift(); }
     }
   });
-  hook('botEvent', real => function (type, msg) { box.events.push({ t: secs(), type, msg: String(msg).slice(0, 160) }); if (box.events.length > 200) box.events.shift(); return real(type, msg); });
+  D.onEvent = []; D.onSecond = []; D.onFrame = [];         // other parts of the diagnostics listen here
+  hook('botEvent', real => function (type, msg) { for (const f of D.onEvent) f(type, String(msg)); box.events.push({ t: secs(), type, msg: String(msg).slice(0, 160) }); if (box.events.length > 200) box.events.shift(); return real(type, msg); });
 
   // Numbers for the frames in the ring that were spent riding
   function frameStats(last = RING) {
@@ -161,6 +165,11 @@
     check('slow', box.realMs > 0 && box.lostMs / box.realMs > 0.15, 3, 'speed', () => 'Frames took so long that the game ran in slow motion');
     box.realMs = box.lostMs = 0;
   }
+  hook('spawnBullet', real => function (rider, ...a) {     // a shot with broken numbers never hits a rider, and hits every barricade
+    const n = bullets.count, r = real.call(this, rider, ...a), b = bullets;
+    if (b.count > n && !isFinite(b.px[n] + b.py[n] + b.pz[n] + b.vx[n] + b.vy[n] + b.vz[n])) D.problem('physics', (rider === player ? 'Your' : 'Enemy') + ' shots have broken numbers, so they can never hit a rider (' + b.caliber[n].name + ')', rider.kind);
+    return r;
+  });
   let lastMem = 0;
   function noteMemory() {
     const t = performance.now(); if (t - lastMem < 10000) return; lastMem = t;
@@ -179,6 +188,7 @@
     if (n) box.median = l.sort((a, b) => a - b)[n >> 1];
     if (riding() && !D.bench.running) { checkWorld(); if (view.mode !== 'off') checkGl(); }      // (asking for WebGL errors makes the graphics card wait, so only with the readout on)
     noteMemory();
+    for (const f of D.onSecond) f(riding() && !D.bench.running);
     if (game.page === 'diag') renderPage();
   }
 
@@ -339,7 +349,7 @@
     let objects = 0; scene.traverse(() => objects++);
     const o = { game: 'Moto Hunter ' + GAME_VERSION, page: location.pathname, made: new Date().toISOString(), openFor: secs(), where: safe(where, '?'), device: device(), settings: settings(), problems: D.problems, earlierProblems: D.earlier,
       frames: frameStats(), parts: partTable(), stutterCount: box.stutterCount, stutters: box.stutters, loads: box.loads, memory: box.memory.slice(-12), sceneObjects: objects, state: safe(rideState, null),
-      controllers: padReport(), controllerMoves: { test: moves.test, riding: moves.ride.slice(-15) }, events: box.events.slice(-60), benchmark: D.bench.result || D.bench.saved()[0] || null, marks: marks.map(m => full ? m : Object.assign({}, m, { picture: m.picture ? 'in the report file' : null })) };
+      controllers: padReport(), controllerMoves: { test: moves.test, riding: moves.ride.slice(-15) }, events: box.events.slice(-60), play: D.play ? D.play.data : null, benchmark: D.bench.result || D.bench.saved()[0] || null, marks: marks.map(m => full ? m : Object.assign({}, m, { picture: m.picture ? 'in the report file' : null })) };
     if (full) { const n = Math.min(ring.n, RING), f = []; for (let k = n - 1; k >= 0; k--) { const i = (ring.n - 1 - k) % RING; f.push([r1(ring.ms[i]), r1(ring.js[i]), r1(ring.gpu[i]), ring.calls[i], ring.ride[i]]); } o.lastFrames = { columns: ['ms', 'game code ms', 'graphics ms', 'draws', 'riding'], rows: f }; }
     return o;
   };
@@ -364,7 +374,8 @@
       line(c.layout.map(l => l.name + ' = ' + l.from + ' -> ' + l.use).join('; '));
     }
     for (const [k, t] of [['test', 'Moves on the test page'], ['riding', 'Moves while riding']]) if (o.controllerMoves[k].length) { line(t + ' (what it sent => what the game got):'); for (const q of o.controllerMoves[k]) { line('  ' + moveText(q)); if (k === 'test' && (q.sent.length > 1 || q.note)) for (const w of q.sent) line('      ' + w.name + ' over time: ' + thin(w.path, 14).join(' ')); } }
-    if (o.benchmark) { head('Benchmark'); line(benchText(o.benchmark)); }
+    if (o.play && D.play) { head('Play log'); line(D.play.text(o.play)); }
+    if (o.benchmark) { head('Check-up and benchmark'); line(benchText(o.benchmark)); }
     if (o.state) { head('Ride'); line(JSON.stringify(o.state)); }
     if (o.events.length) { head('Last events'); for (const e of o.events.slice(-15)) line(e.t + ' ' + e.type + ': ' + e.msg); }
     for (const k of o.marks) line('', 'MARK ' + k.n + ' at ' + k.t + ' s, ' + k.where + (k.frames ? ', ' + k.frames.fps + ' FPS' : ''), JSON.stringify(k.state));
@@ -488,7 +499,8 @@
   }
   async function runBenchmark() {
     if (bench.running) return; bench.running = true;
-    const el = $('diag-bench'), status = $('db-status'), bar = $('db-bar'), steps = RIDES.length + FEATURES.length; let done = 0;
+    const el = $('diag-bench'), status = $('db-status'), bar = $('db-bar'), only = (/[?&]rides=([\w,]+)/.exec(location.search) || [])[1], check = D.checkup;
+    const steps = (only ? RIDES.filter(r => only.split(',').includes(r.id)).length : RIDES.length) + (!only || only.includes('features') ? FEATURES.length : 0) + (check ? check.steps(only) : 0); let done = 0;
     const progress = text => { status.textContent = text; bar.style.width = Math.round(done++ / steps * 100) + '%'; };
     el.className = 'on running';
     window.addEventListener('keydown', e => { e.stopImmediatePropagation(); if (e.code === 'Escape') location.reload(); else if (bench.running) e.preventDefault(); }, true);
@@ -501,7 +513,6 @@
       status.textContent = 'Measuring your screen';
       const ts = []; for (let i = 0; i < 50; i++) ts.push(await nextFrame());
       const gaps = ts.slice(10).map((t, i) => t - ts[i + 9]).sort((a, b) => a - b); res.screenHz = Math.round(1000 / gaps[gaps.length >> 1]);
-      const only = (/[?&]rides=([\w,]+)/.exec(location.search) || [])[1];
       for (const ride of RIDES) {
         if (only && !only.split(',').includes(ride.id)) continue;
         progress(ride.name);
@@ -509,40 +520,45 @@
         try { res.rides.push(await runRide(ride)); } catch (e) { D.problem('error', 'Benchmark: "' + ride.name + '" stopped: ' + e.message, e.stack); }
       }
       if (!only || only.split(',').includes('features')) res.features = await runFeatures(name => progress('Cost of: ' + name));
+      if (check && (!only || /glitches|missions|roads|sound/.test(only))) res.check = await check.run(only, progress);
     } catch (e) { bench.failed = e.message; D.problem('error', 'Benchmark stopped: ' + e.message, e.stack); }
     if (res.rides.length) {
       res.fps = r1(Math.exp(mean(res.rides.map(r => Math.log(r.fps)))));                     // the geometric mean: every ride counts the same
       const old = bench.saved(), like = old.find(o => o.device && o.device.drawnAt === res.device.drawnAt && o.device.quality === res.device.quality && o.rides.length === res.rides.length);
       if (like) res.before = { version: like.version, date: like.date, fps: like.fps, rides: like.rides.map(r => ({ id: r.id, fps: r.fps })) };
+      const last = old.find(o => o.check); if (last && res.check) for (const f of res.check.findings) f.fresh = !last.check.findings.some(q => q.text === f.text);
       store('diag.bench', JSON.stringify([slim(res), ...old].slice(0, 5)));
     }
     bench.running = false; bench.result = res;
     showBench(res);
   }
-  const slim = r => Object.assign({}, r, { before: undefined, rides: r.rides.map(q => Object.assign({}, q, { picture: undefined })) });
+  const slim = r => Object.assign({}, r, { before: undefined, check: D.checkup ? D.checkup.slim(r.check) : undefined, rides: r.rides.map(q => Object.assign({}, q, { picture: undefined })) });
   const pct = (now, was) => { const p = Math.round((now / was - 1) * 100); return (p > 0 ? '+' : '') + p + '%'; };
   function verdict(r) {
     const js = mean(r.rides.map(q => q.js)), g = mean(r.rides.map(q => q.graphics)), worst = [...r.rides].sort((a, b) => a.fps - b.fps)[0];
     return 'Slowest ride: ' + worst.name + ' (' + worst.fps + ' FPS). ' + (g > js * 1.5 ? 'The graphics card is what limits the frame rate.' : js > g * 1.5 ? 'The game code (processor) is what limits the frame rate.' : 'The processor and the graphics card are about equally busy.');
   }
   function benchText(r) {
-    if (!r.rides.length) return 'did not finish';
+    const check = r.check && D.checkup ? '\n' + D.checkup.text(r.check) : '';
+    if (!r.rides.length) return check || 'did not finish';
     const L = [r.fps + ' FPS overall   version ' + r.version + '   ' + r.date + '   drawn at ' + r.device.drawnAt + '   screen ' + r.screenHz + ' Hz' + (r.tabHidden ? '   (the tab was hidden for a while)' : ''), verdict(r)];
     if (r.before) L.push('Last time (' + r.before.version + '): ' + r.before.fps + ' FPS, now ' + pct(r.fps, r.before.fps));
     for (const q of r.rides) L.push('  ' + q.name + ': ' + q.fps + ' FPS (slowest 1%: ' + q.low1 + ')   game code ' + q.js + ' ms, graphics ' + q.graphics + ' ms   draws ' + q.draws + ', triangles ' + q.triangles + '   load ' + q.loadMs + ' ms, first frame ' + q.firstFrameMs + ' ms' + (q.blank ? '   BLANK PICTURE' : ''), '      ' + q.parts.map(p => p[0] + ' ' + p[1]).join(', '));
     if (r.features) L.push('What each feature costs (of ' + r.features.ms + ' ms, give or take ' + r.features.noise + '): ' + r.features.list.map(f => f.name + ' ' + f.ms + ' ms').join(', '));
-    return L.join('\n');
+    return L.join('\n') + check;
   }
   function showBench(r) {
     const el = $('diag-bench'); el.className = 'on';
-    if (!r.rides.length) { $('db-out').innerHTML = '<p>The benchmark could not run: ' + esc(bench.failed || 'unknown reason') + '</p>'; return; }
+    const check = (r.check ? D.checkup.html(r.check) : '') + (D.play ? D.play.html() : '');
+    if (!r.rides.length) { $('db-out').innerHTML = r.check ? check : '<p>The check-up could not run: ' + esc(bench.failed || 'unknown reason') + '</p>'; return; }
     const was = id => { const o = r.before && r.before.rides.find(q => q.id === id); return o && o.fps; };
-    $('db-out').innerHTML = '<div class="db-score"><b>' + Math.round(r.fps) + '</b> FPS overall<small>' + (r.before ? pct(r.fps, r.before.fps) + ' since your last run (version ' + esc(r.before.version) + ')' : 'Your first run at this window size. The next one is compared with it.') + '</small></div>' +
+    $('db-out').innerHTML = (r.check ? '<p class="db-sum">' + (r.check.findings.length ? '<b>' + r.check.findings.length + '</b> to look at' : '<b>Nothing</b> wrong found') + ', <b>' + Math.round(r.fps) + '</b> FPS overall</p>' : '') + check + '<h3>Frame rate</h3><div class="db-score"><b>' + Math.round(r.fps) + '</b> FPS overall<small>' + (r.before ? pct(r.fps, r.before.fps) + ' since your last run (version ' + esc(r.before.version) + ')' : 'Your first run at this window size. The next one is compared with it.') + '</small></div>' +
       '<p>' + esc(verdict(r)) + ' Your screen shows up to ' + r.screenHz + ' frames a second' + (r.screenHz && r.rides.every(q => q.fps >= r.screenHz * 1.1) ? ', and every ride is faster than that.' : '.') + '</p>' +
       '<table><tr><th></th><th>Ride</th><th>FPS</th><th>Slowest 1%</th><th>Game code</th><th>Graphics</th><th>Draws</th>' + (r.before ? '<th>Change</th>' : '') + '</tr>' +
       r.rides.map(q => '<tr><td>' + (q.picture ? '<img alt="" src="' + q.picture + '">' : '') + '</td><td>' + esc(q.name) + (q.blank ? ' <em>blank picture</em>' : '') + '</td><td><b>' + Math.round(q.fps) + '</b></td><td>' + Math.round(q.low1) + '</td><td>' + q.js.toFixed(1) + ' ms</td><td>' + q.graphics.toFixed(1) + ' ms</td><td>' + q.draws + '</td>' + (r.before ? '<td>' + (was(q.id) ? pct(q.fps, was(q.id)) : '') + '</td>' : '') + '</tr>').join('') + '</table>' +
       (r.features ? '<h3>What each feature costs</h3><p>On the clan road, where a frame takes ' + r.features.ms.toFixed(1) + ' ms. Differences under ' + Math.max(0.05, r.features.noise * 2).toFixed(2) + ' ms are too small to measure.</p><div class="db-cost">' + r.features.list.map(f => '<span>' + esc(f.name) + '</span><i><u style="width:' + Math.max(0, Math.min(100, f.share)) + '%"></u></i><b>' + f.ms.toFixed(2) + ' ms</b>').join('') + '</div>' : '');
   }
+  D.kit = { r1, r2, mean, safe, esc, gl, nextFrame, go, riders, groundAt, checkGl, hook, where };      // for checkup.js and playlog.js
   D.startBenchmark = () => { try { sessionStorage.setItem('mh.bench', '1'); location.reload(); } catch (e) { location.search = '?benchmark=1'; } };
 
   // ================================================================ 8. MENU PAGES ==============================================================
@@ -551,6 +567,7 @@
   function renderPage(all) {
     const f = frameStats(), list = $('diag-problems'), key = D.problems.map(p => p.count).join() + D.earlier.length;
     $('diag-speed').textContent = f ? f.fps + ' FPS in your last ' + Math.round(f.seconds) + ' seconds of riding, slowest 1%: ' + f.low1 + ' FPS. Stutters: ' + box.stutterCount + '.' : 'Ride for a bit, then come back here for your frame rate.';
+    if (D.play) $('diag-play').textContent = D.play.short();
     if (!all && key === renderPage.key) return; renderPage.key = key;
     const rows = D.problems.slice(-6).reverse().map(p => '<li><b>' + esc(p.kind) + '</b> ' + esc(p.text.slice(0, 160)) + (p.count > 1 ? ' (x' + p.count + ')' : '') + '</li>');
     list.innerHTML = rows.join('') || '<li>None found' + (D.earlier.length ? ' yet. Last time there were ' + D.earlier.length + ', and they are in the report.' : '.') + '</li>';
