@@ -30,6 +30,7 @@ Ten missions, set in a 1970s that never quite happened. The Cat Slash clan charg
 
 - Your bike comes home the way you left it. Damage carries over to the next mission until you pay to fix it.
 - Scrap from the road buys armor, tires, guns, rockets and a second jet at Rosie's garage, between missions.
+- The bike has three hard points: two gun mounts up front and one at the back. Once Rosie sells you rockets, you can bolt rockets to any hard point in place of a gun, and that hard point fires three dead-straight rockets on its own trigger.
 - Pike rides with you for most of it.
 - Every mission has checkpoints, a story card before it and a receipt after it.
 - The radio is spoken out loud, and everybody on it has a recorded voice of their own. The mute key turns it off with the rest of the sound.
@@ -64,7 +65,6 @@ These are the default keys. You can change them from **Controls** on the title s
 | **Enter** | Fire guns |
 | **Q** / **E** | Punch left / right |
 | **1** / **2** / **3** | Fire only gun 1 / gun 2 / the rear gun |
-| **T** | Fire rockets: three in a row, straight ahead |
 | **K** | Link or unlink the guns |
 | **Space** | Hang glider out / in (**W** / **S** tilt it forward / back) |
 | **Shift** | Sweep the glider's wings back to dive, and light the jet boosters once you have found them (hold) |
@@ -84,7 +84,7 @@ These are the default keys. You can change them from **Controls** on the title s
 
 If one of these keys was already taken by your own key setup, the new action starts out unbound. Set it from **Controls**.
 
-On a controller, the left stick steers, the right stick moves the camera, **Y** changes the camera distance, **B** locks on to a target (hold it to aim at the tires), **LB** fires the rear gun, **RB** punches the nearest enemy, or fires the rockets when nobody is close enough to punch, D-pad right pulls a wheelie, D-pad down changes the mirror, and Start pauses the game. Xbox and Moga controllers work as they are. If another controller has its buttons mixed up, use **Set up controller** on the Controls page.
+On a controller, the left stick steers, the right stick moves the camera, **Y** changes the camera distance, **B** locks on to a target (hold it to aim at the tires), **LB** fires the rear gun, **RB** punches the nearest enemy, D-pad right pulls a wheelie, D-pad down changes the mirror, and Start pauses the game. Xbox and Moga controllers work as they are. If another controller has its buttons mixed up, use **Set up controller** on the Controls page.
 
 ### Grip
 

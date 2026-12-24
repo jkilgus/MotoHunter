@@ -5,9 +5,9 @@ Newest version first. Each entry is the summary delivered with that version.
 v4.6.5
 - New: tires can be shot out. Every enemy bike has two and every enemy truck four or more. A bike on a flat is slower and weaves with sparks flying off the rim, a front tire that blows at speed throws the rider off, and a truck loses some speed with every tire. Bosses keep going on theirs, just slower. Your own tires, and your friends', can't be shot out.
 - Hold the target button (F, B on a controller, LOCK on a phone) and the aim assist goes for the tires of your target; hold it again to go back to the rider. While a rise in the ground hides the tires, it aims at the rider as usual.
-- New weapon: Whistler rockets. One press fires three, one after another, and each flies dead straight the way the bike was pointing. They don't steer, so you aim with the bike. The rack on the left of the bike holds four loads and refills by itself; the little rockets beside the health bar show what is left.
-- Rockets are T on the keyboard and a ROCKET button on a phone. On a controller RB does both: it punches when an enemy is close enough, and fires rockets when nobody is. You can also give them a button of their own on the Controls page.
-- In the story, Rosie sells the Whistlers for 90 scrap after the first job. On a free ride they are on the bike from the start (Bike Setup has a box to take them off).
+- New weapon: rockets. The bike has three hard points (two up front, one at the back), and rockets are now one of the things you can bolt to any of them, in place of a gun. A hard point loaded with rockets fires three, one after another, each flying dead straight the way the bike is pointing. They don't steer, so you aim with the bike. A rocket pod holds four loads and refills itself; the little rockets beside the health bar show what each rocket hard point has left.
+- Rockets fire on their own hard point's trigger, the same one that would have fired the gun there: the front pair with your main fire (or the right one's own key when the guns aren't linked), the rear pod with the rear-gun button.
+- In the story, Rosie sells rockets for 90 scrap after the first job; after that you pick which hard points carry them in Bike Setup. On a free ride you can set any hard point to rockets from the start.
 
 v4.6.4
 - Fixed from the pictures James took on his own graphics card:

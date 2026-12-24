@@ -1,4 +1,4 @@
-// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.6.5.js | Version 4.6.5 | Built 2026-12-24 09:16 EST (America/New_York) | Author: James Bjarne Kilgus
+// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.6.5.js | Version 4.6.5 | Built 2026-12-24 09:43 EST (America/New_York) | Author: James Bjarne Kilgus
 /* ============================================================================
    3D DIRTBIKE HILLS
 
@@ -2535,6 +2535,7 @@ const CALIBERS = {
   mm9:   { id: 'mm9',  name: '9mm Full-Auto', color: [1.00, 1.00, 1.00], damage: 1, speed: 0.85, tracer: 1.9 },   // white tracer, 85% of the rifle round's speed
 };
 CALIBERS.pistol = { id: 'pistol', name: '9mm Semi-Auto', color: [1.00, 1.00, 1.00], damage: 1, speed: 0.85, tracer: 1.9, semi: true, mag: 20, reserves: 5 };   // one shot per press; 20 rounds a magazine and 5 spare magazines
+CALIBERS.rocket = { id: 'rocket', name: 'Rockets', color: [1.00, 0.66, 0.14], damage: 0, speed: 1, rocket: true };   // a hard point loaded with rockets instead of a machine gun (weapons/rockets.js). Fires three straight, dumb-fire rockets
 const CALIBER_LIST = [CALIBERS.w762, CALIBERS.mm9, CALIBERS.pistol];
 
 const GUN = {
@@ -4367,7 +4368,7 @@ const ACTIONS = [
   { id: 'engine', label: 'Engine start / stop', def: 'KeyI' },
   { id: 'meleeL', label: 'Punch left', def: 'KeyQ' },
   { id: 'meleeR', label: 'Punch right', def: 'KeyE' },
-  { id: 'melee', label: 'Punch the nearest enemy, or rockets with nobody close', def: '' },
+  { id: 'melee', label: 'Punch toward the nearest enemy', def: '' },
   { id: 'lights', label: 'Headlight & tail light', def: 'KeyL' },
   { id: 'mute', label: 'Mute sound', def: 'KeyM' },
   { id: 'reset', label: 'Reset bike', def: 'KeyR' },
@@ -4375,7 +4376,6 @@ const ACTIONS = [
   { id: 'gun1', label: 'Fire gun 1 (left)', def: 'Digit1' },
   { id: 'gun2', label: 'Fire gun 2 (right)', def: 'Digit2' },
   { id: 'gun3', label: 'Fire gun 3 (rear)', def: 'Digit3' },
-  { id: 'rocket', label: 'Fire rockets (three in a row)', def: 'KeyT' },
   { id: 'gunLink', label: 'Link / unlink guns', def: 'KeyK' },
   { id: 'glider', label: 'Hang glider', def: 'Space' },
   { id: 'jet', label: 'Sweep wings back / jet boosters (hold)', def: 'ShiftLeft' },
@@ -4855,9 +4855,8 @@ function renderHelp() {
     k('wheelie') + ' / ' + k('nose') + ': Wheelie / Air Pitch',
     k('shiftDown') + ' / ' + k('shiftUp') + ': Shift down / up',
     k('fire') + ': Fire machine gun(s)',
-    inputIsPad && padBindings.melee >= 0 ? k('melee') + ': Punch the nearest enemy, or fire rockets with nobody close' : k('meleeL') + ' / ' + k('meleeR') + ': Punch left / right',
+    inputIsPad && padBindings.melee >= 0 ? k('melee') + ': Punch toward the nearest enemy' : k('meleeL') + ' / ' + k('meleeR') + ': Punch left / right',
     k('gun1') + ' / ' + k('gun2') + ' / ' + k('gun3') + ': Fire only gun 1 / gun 2 / the rear gun',
-    ...(inputIsPad && !(padBindings.rocket >= 0) ? [] : [k('rocket') + ': Fire three rockets, straight ahead']),
     k('target') + ': Lock on / next target (hold: aim at the tires)',
     k('gunLink') + ': Link / unlink the guns',
     k('glider') + ': Hang glider out / in (' + (inputIsPad ? '<b>L-Stick</b> tilts forward / back and banks' : k('gas') + ' / ' + k('brake') + ' tilt forward / back') + ')',
@@ -5022,7 +5021,12 @@ function setGuns(on, cals, link) {
   for (let gi = 0; gi < 3; gi++) { const id = CALIBERS[cals[gi]] && CALIBERS[cals[gi]].id ? cals[gi] : 'w762'; player.gunCal[gi] = CALIBERS[id]; document.getElementById('bs-cal' + (gi + 1)).value = id; }
   player.gunLink = link; gunLinkCheck.checked = link; player.ammo = [];
 }
-function missionGunSet() { const L = MISSION_LOADOUT, mg = !!profile.mg; return { on: [L.gun1, mg && L.gun2 !== false, mg && L.gun3 !== false], cals: [mg ? 'mm9' : 'pistol', 'mm9', 'mm9'] }; }
+function missionGunSet() {                                         // which hard points are on, and what each carries (a gun calibre, or 'rocket')
+  const L = MISSION_LOADOUT, mg = !!profile.mg, rkOk = !!(CAMP.up && CAMP.up('rockets') > 0);
+  const avail = [true, mg, mg], rock = i => rkOk && avail[i] && !!L['rk' + (i + 1)];     // a hard point you have unlocked, set to rockets
+  const on = [L.gun1, mg && L.gun2 !== false, mg && L.gun3 !== false].map((v, i) => v || rock(i));
+  return { on, cals: [rock(0) ? 'rocket' : (mg ? 'mm9' : 'pistol'), rock(1) ? 'rocket' : 'mm9', rock(2) ? 'rocket' : 'mm9'] };
+}
 function resetMissionGuns() { const g = missionGunSet(); setGuns(g.on, g.cals, loadSetting('gunLink', '1') === '1'); }
 function restoreFreeRideGuns() { setGuns([loadSetting('gun1', '1') === '1', loadSetting('gun2', '0') === '1', loadSetting('gun3', '0') === '1'], [loadSetting('cal0', 'w762'), loadSetting('cal1', 'w762'), loadSetting('cal2', 'w762')], loadSetting('gunLink', '1') === '1'); }
 function setGunLink(on) { player.gunLink = on; gunLinkCheck.checked = on; saveSetting('gunLink', on ? '1' : '0'); }
@@ -5054,7 +5058,7 @@ for (let gi = 0; gi < 3; gi++) {
   const saved = loadSetting('cal' + gi, 'w762');
   sel.value = CALIBERS[saved] && CALIBERS[saved].id ? saved : 'w762';
   player.gunCal[gi] = CALIBERS[sel.value];
-  sel.addEventListener('change', e => { player.gunCal[gi] = CALIBERS[e.target.value]; saveSetting('cal' + gi, e.target.value); e.target.blur(); });
+  sel.addEventListener('change', e => { player.gunCal[gi] = CALIBERS[e.target.value]; saveSetting('cal' + gi, e.target.value); if (e.target.value === 'rocket' && !player.gunOn[gi]) { player.gunOn[gi] = true; [gun1Check, gun2Check, gun3Check][gi].checked = true; saveSetting('gun' + (gi + 1), '1'); } e.target.blur(); });
 }
 // Bikes: two checkboxes that behave like a choice (the one you pick is the only one ticked); the bike swap restarts you at the spawn
 const bikeChecks = { b125: document.getElementById('bs-bike-b125'), b80: document.getElementById('bs-bike-b80') };
@@ -5792,7 +5796,7 @@ function startJustRide(level) {
   player.gunOn = mask;
   [gun1Check, gun2Check, gun3Check].forEach((c, i) => { c.checked = mask[i]; });
   for (let gi = 0; gi < 3; gi++) {
-    const id = 'mm9';                                      // all three 9mm Full-Auto
+    const id = loadSetting('cal' + gi, '') === 'rocket' ? 'rocket' : 'mm9';     // 9mm Full-Auto, unless you set that hard point to rockets in Bike Setup
     player.gunCal[gi] = CALIBERS[id];
     document.getElementById('bs-cal' + (gi + 1)).value = id;
   }
@@ -6394,7 +6398,6 @@ function getKeyboardControls() {
     gun1: heldAct('gun1') && !game.paused,
     gun2: heldAct('gun2') && !game.paused,
     gun3: heldAct('gun3') && !game.paused,
-    rocket: (heldAct('rocket') || (tl && !!touchCtl.rocket)) && !game.paused,
   };
 }
 
@@ -7180,10 +7183,15 @@ function stepPlayer() {
     for (let gi = 0; gi < 2; gi++) if (player.gunOn[gi] && isSemi(player, gi)) { fireSemi(player, gi, true); break; }
   }
   stepAmmo(player);
-  if (!heldAct('melee')) player.punchSide = 0; else if (!player.punchSide) player.punchSide = CAMP.rocketsNotFists && CAMP.rocketsNotFists() ? 2 : punchSide(player);      // (chosen when you press, and kept until you let go: 1 left, -1 right, 2 the rockets)
+  if (!heldAct('melee')) player.punchSide = 0; else if (!player.punchSide) player.punchSide = punchSide(player);      // (the side is chosen when you press, and kept until you let go)
   const canPunch = !game.paused && !player.bail;
-  stepMelee(player, canPunch && (heldAct('meleeL') || player.punchSide === 1), canPunch && (heldAct('meleeR') || player.punchSide === -1));
-  if (CAMP.rocketTrigger) CAMP.rocketTrigger(canPunch && (controls.rocket || player.punchSide === 2));
+  stepMelee(player, canPunch && (heldAct('meleeL') || player.punchSide > 0), canPunch && (heldAct('meleeR') || player.punchSide < 0));
+  // a hard point loaded with rockets fires with that hard point's own trigger (left/right front gun, or the rear gun): see weapons/rockets.js
+  if (CAMP.fireRockets) CAMP.fireRockets([
+    !behind && (controls.fire || controls.gun1),
+    !behind && ((player.gunLink && controls.fire) || controls.gun2),
+    behind ? (any || controls.gun3) : controls.gun3,
+  ], behind);
   // looking back: the fire keys work the rear gun instead of the front ones
   if (behind) { stepGun(player, [false, false], player.gunLink); stepRearGun(player, any || controls.gun3); }
   else {
@@ -9211,6 +9219,7 @@ function stepAmmo(rider) {
 }
 function stepRearGun(rider, trigger) {
   const dead = rider.state.crashed;
+  if (rider.gunCal[2] && rider.gunCal[2].rocket) return;                      // the rear hard point is carrying rockets, not a gun
   if (isSemi(rider, 2)) { if (rider.semiRise && rider.semiRise[2]) fireSemi(rider, 2); return; }
   if (!trigger || dead || !rider.gunOn[2]) { rider.gunCharge[2] = Math.min(rider.gunCharge[2], 1); return; }
   rider.gunCharge[2] += GUN.fireRate * FIXED_STEP;
@@ -9222,7 +9231,7 @@ function stepRearGun(rider, trigger) {
   }
 }
 
-// ---- Melee: Q punches to your left, E to your right, RB on a controller to the side somebody is on (with nobody close, RB fires the rockets) ---------------------------------------------------
+// ---- Melee: Q punches to your left, E to your right, RB on a controller to the side somebody is on ---------------------------------------------------
 const MELEE = { duration: 0.34, cooldown: 0.113, hitAt: 0.45, reach: 3.2, along: 2.4, damage: 1 };
 function playPunch(hit) {
   if (!audio.ctx || audio.muted || audio.ctx.state !== 'running') return;
@@ -9323,7 +9332,8 @@ function enemyGunSound(rider, gi = 0) {
 
 function stepGun(rider, triggers, linked) {
   const dead = rider.state.crashed;
-  const semi = [isSemi(rider, 0), isSemi(rider, 1)], auto = [rider.gunOn[0] && !semi[0], rider.gunOn[1] && !semi[1]];
+  const rkt = gi => !!(rider.gunCal[gi] && rider.gunCal[gi].rocket);          // a hard point loaded with rockets fires no bullets (see weapons/rockets.js)
+  const semi = [isSemi(rider, 0), isSemi(rider, 1)], auto = [rider.gunOn[0] && !semi[0] && !rkt(0), rider.gunOn[1] && !semi[1] && !rkt(1)];
   for (let gi = 0; gi < 2; gi++) if (semi[gi] && rider.semiRise && rider.semiRise[gi]) fireSemi(rider, gi);
   if (linked) {
     const held = triggers[0] && !dead && (auto[0] || auto[1]);
@@ -9908,7 +9918,7 @@ let accumulator = 0;
 
 // ---- Mission Bike Setup: a workshop scene of its own, with the bike and the rider standing beside it, updated live as you choose ----
 const workshop = { scene: new THREE.Scene(), cam: new THREE.PerspectiveCamera(36, 1, 0.1, 100), bike: null, rider: null, built: false, jacket: null, logo: null, gun1: true, starting: false };
-const MISSION_LOADOUT = { jacket: loadSetting('jacket2', 'navy'), logo: loadSetting('logo2', 'shield'), gun1: true, gun2: true, gun3: true, bikeColor: 'orange', glider: true };
+const MISSION_LOADOUT = { jacket: loadSetting('jacket2', 'navy'), logo: loadSetting('logo2', 'shield'), gun1: true, gun2: true, gun3: true, rk1: false, rk2: false, rk3: false, bikeColor: 'orange', glider: true };
 const BIKE_COLORS = [
   { id: 'orange', name: 'Orange', hex: 0xff6b35 }, { id: 'red', name: 'Red', hex: 0xd62828 }, { id: 'blue', name: 'Blue', hex: 0x2f80ed }, { id: 'green', name: 'Green', hex: 0x27ae60 },
   { id: 'yellow', name: 'Yellow', hex: 0xf2c94c }, { id: 'white', name: 'White', hex: 0xeeeeee }, { id: 'black', name: 'Black', hex: 0x2a2a2e }, { id: 'purple', name: 'Purple', hex: 0x8e44ad },
@@ -9928,7 +9938,7 @@ function loadProfile(name) {
   profile.progress = parseInt(loadSetting(profileKey(profile.name, 'progress'), '0'), 10) || 0;
   try {
     const l = JSON.parse(loadSetting(profileKey(profile.name, 'loadout'), 'null'));
-    if (l) { if (JACKET_COLORS.some(c => c.id === l.jacket)) MISSION_LOADOUT.jacket = l.jacket; if (l.logo === 'none' || JACKET_LOGOS.some(g => g.id === l.logo)) MISSION_LOADOUT.logo = l.logo; if (BIKE_COLORS.some(c => c.id === l.bikeColor)) MISSION_LOADOUT.bikeColor = l.bikeColor; if (typeof l.gun2 === 'boolean') MISSION_LOADOUT.gun2 = l.gun2; if (typeof l.gun3 === 'boolean') MISSION_LOADOUT.gun3 = l.gun3; if (typeof l.gun1 === 'boolean') MISSION_LOADOUT.gun1 = l.gun1; if (typeof l.glider === 'boolean') MISSION_LOADOUT.glider = l.glider; }
+    if (l) { if (JACKET_COLORS.some(c => c.id === l.jacket)) MISSION_LOADOUT.jacket = l.jacket; if (l.logo === 'none' || JACKET_LOGOS.some(g => g.id === l.logo)) MISSION_LOADOUT.logo = l.logo; if (BIKE_COLORS.some(c => c.id === l.bikeColor)) MISSION_LOADOUT.bikeColor = l.bikeColor; if (typeof l.gun2 === 'boolean') MISSION_LOADOUT.gun2 = l.gun2; if (typeof l.gun3 === 'boolean') MISSION_LOADOUT.gun3 = l.gun3; if (typeof l.gun1 === 'boolean') MISSION_LOADOUT.gun1 = l.gun1; if (typeof l.glider === 'boolean') MISSION_LOADOUT.glider = l.glider; for (const k of ['rk1', 'rk2', 'rk3']) if (typeof l[k] === 'boolean') MISSION_LOADOUT[k] = l[k]; }
   } catch (err) {}
 }
 function saveProfile() {
@@ -10047,15 +10057,18 @@ function applyWorkshopLook() {
   setJacketLogo({ model: workshop.rider }, L.logo);
   setBikeColor(workshop.bike, L.bikeColor);
   drawBikeThumb(BIKE_COLORS.find(c => c.id === L.bikeColor).hex);
-  { const g = missionGunSet(); workshop.bike.gunParts.forEach((parts, gi) => parts.forEach(p => { p.visible = !!g.on[gi]; })); }
+  { const g = missionGunSet(); workshop.bike.gunParts.forEach((parts, gi) => parts.forEach(p => { p.visible = !!g.on[gi] && g.cals[gi] !== 'rocket'; })); }
   document.querySelectorAll('#ms-bikecolors .ms-swatch').forEach(b => b.classList.toggle('sel', b.dataset.id === L.bikeColor));
   document.querySelectorAll('.ms-swatch').forEach(b => b.classList.toggle('sel', b.dataset.id === L.jacket));
   document.querySelectorAll('.ms-logo').forEach(b => b.classList.toggle('sel', b.dataset.id === L.logo));
-  document.getElementById('ms-gun1').checked = L.gun1;
+  const rkOk = !!(CAMP.up && CAMP.up('rockets') > 0), hpAvail = [true, !!profile.mg, !!profile.mg];
+  document.getElementById('ms-gun1').checked = L.gun1 || (rkOk && !!L.rk1);
   [[2, 'Forward'], [3, 'Rear']].forEach(([n, nm]) => { const row = document.getElementById('ms-gun' + n + '-row'), cb = document.getElementById('ms-gun' + n); if (!row || !cb) return;
-    row.classList.toggle('locked', !profile.mg); cb.disabled = !profile.mg; cb.checked = !!profile.mg && L['gun' + n] !== false;
-    document.getElementById('ms-gun' + n + '-text').innerHTML = 'Gun ' + n + ' &mdash; ' + nm + (profile.mg ? ' 9mm Full-Auto' : ' (locked)'); });
-  if (document.getElementById('ms-gun1-text')) document.getElementById('ms-gun1-text').innerHTML = 'Gun 1 &mdash; ' + (profile.mg ? '9mm Full-Auto' : '9mm Semi-Auto');
+    row.classList.toggle('locked', !profile.mg); cb.disabled = !profile.mg; cb.checked = !!profile.mg && (L['gun' + n] !== false || (rkOk && !!L['rk' + n]));
+    document.getElementById('ms-gun' + n + '-text').innerHTML = 'Gun ' + n + ' &mdash; ' + nm + (profile.mg ? (rkOk && L['rk' + n] ? ' Rockets' : ' 9mm Full-Auto') : ' (locked)'); });
+  if (document.getElementById('ms-gun1-text')) document.getElementById('ms-gun1-text').innerHTML = 'Gun 1 &mdash; ' + (rkOk && L.rk1 ? 'Rockets' : (profile.mg ? '9mm Full-Auto' : '9mm Semi-Auto'));
+  [1, 2, 3].forEach(n => { const sel = document.getElementById('ms-w' + n); if (!sel) return; const show = rkOk && hpAvail[n - 1]; sel.hidden = !show; sel.value = L['rk' + n] ? 'rocket' : 'mg'; });
+  if (CAMP.dressPods && workshop.bike) CAMP.dressPods(workshop.bike, [rkOk && L.rk1 && hpAvail[0], rkOk && L.rk2 && hpAvail[1], rkOk && L.rk3 && hpAvail[2]]);
   { const row = document.getElementById('ms-glider-row'), cb = document.getElementById('ms-glider');       // the hang glider: locked until you have finished the first mission
     row.classList.toggle('locked', !profile.glider); cb.disabled = !profile.glider; cb.checked = !!profile.glider && L.glider !== false;
     document.getElementById('ms-glider-text').innerHTML = 'Hang glider &mdash; ' + actionLabel('glider') + (profile.glider ? '' : ' (locked)'); }
@@ -10124,6 +10137,7 @@ function drawBikeThumb(bodyHex = 0xff6b35) {
   document.getElementById('ms-glider').addEventListener('change', e => { MISSION_LOADOUT.glider = e.target.checked; saveProfile(); e.target.blur(); });
   [2, 3].forEach(n => document.getElementById('ms-gun' + n) && document.getElementById('ms-gun' + n).addEventListener('change', e => { MISSION_LOADOUT['gun' + n] = e.target.checked; applyWorkshopLook(); e.target.blur(); }));
   document.getElementById('ms-gun1').addEventListener('change', e => { MISSION_LOADOUT.gun1 = e.target.checked; applyWorkshopLook(); e.target.blur(); });
+  [1, 2, 3].forEach(n => { const sel = document.getElementById('ms-w' + n); if (sel) sel.addEventListener('change', e => { e.stopPropagation(); MISSION_LOADOUT['rk' + n] = e.target.value === 'rocket'; if (MISSION_LOADOUT['rk' + n]) MISSION_LOADOUT['gun' + n] = true; applyWorkshopLook(); e.target.blur(); }); });
   document.getElementById('ms-back').addEventListener('click', e => { e.target.blur(); closeWorkshop(); });
   document.getElementById('ms-start').addEventListener('click', e => { e.target.blur(); startMissionFromWorkshop(); });
   // Enter starts the mission once the green button is live: the first Enter in the name box just commits a new name (and leaves the box),
@@ -10411,7 +10425,7 @@ function botControls() {
   const c = BOT.auto ? botAutoControls() : BOT.controls, g = c.gas ? 1 : 0, b = c.brake ? 1 : 0;
   return { gas: !!c.gas, brake: !!c.brake, gasAmt: c.gasAmt != null ? c.gasAmt : g, brakeAmt: c.brakeAmt != null ? c.brakeAmt : b, kGas: g, kBrake: b, rearBrake: c.rearBrake || 0,
     steer: clamp(c.steer || 0, -1, 1), bodyLean: c.bodyLean || 0, glideTilt: c.glideTilt || 0, analog: true, pitchUp: !!c.pitchUp, pitchDown: !!c.pitchDown,
-    jet: c.jet || 0, fire: !!c.fire, gun1: !!c.gun1, gun2: !!c.gun2, gun3: !!c.gun3, rocket: !!c.rocket };
+    jet: c.jet || 0, fire: !!c.fire, gun1: !!c.gun1, gun2: !!c.gun2, gun3: !!c.gun3 };
 }
 if (/[?&]bot=1/.test(location.search) || window.__BOT) {
   BOT.on = true;
