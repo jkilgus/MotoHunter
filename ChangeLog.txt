@@ -3,7 +3,7 @@ Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
 v4.7.4
-- The startup screen leans into a 1970s TV-show cold open. A subtitle sits under the Moto Hunter sign ("A Motorcycle Road Opera - Saltwell, 1976"), a second gauge (fuel) joins the RPM gauge so the menu reads like a dashboard, a soft CRT curve and faint scan lines frame the whole picture, and a little broadcast bug (CH-9, Red Rooster) sits in the corner. The menu, the roaming camera and the intro voice are all unchanged.
+- The startup screen leans into a 1970s TV-show cold open: a soft CRT curve and faint scan lines frame the whole picture, and a little broadcast bug (CH-9, Red Rooster) sits in the corner. The RPM dash gauge, the menu, the roaming camera and the intro voice are all unchanged.
 - Rosie's PARTS & LABOR list is now a carbon-copy work order on cream paper, to match the clipboard on the left: a double-ruled header, typed line items with dashed rules, prices in red typewriter figures, and a green FITTED stamp on anything already bolted on. Every part still buys the same way.
 - All of it is drawn in the game (no new art files), and an original take on the look, not a copy of any other game's art or layout.
 
