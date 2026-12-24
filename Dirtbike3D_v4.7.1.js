@@ -1,4 +1,4 @@
-// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.7.1.js | Version 4.7.1 | Built 2026-12-24 10:03 EST | Author: James Bjarne Kilgus
+// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.7.1.js | Version 4.7.1 | Built 2026-12-24 10:27 EST | Author: James Bjarne Kilgus
 /* ============================================================================
    3D DIRTBIKE HILLS
 
@@ -1989,6 +1989,7 @@ if (SURF_OK) {
     surf.uSurfC.value.dispose(); surf.uSurfN.value.dispose(); surf.uSurfC.value = array(C, N, false); surf.uSurfN.value = array(B, N, true); surfWant.ready = true; surf.uSurfOn.value = surfWant.on ? 1 : 0;
   }).catch(() => {}); };
 }
+const surfWait = async () => { for (let i = 0; i < 80 && surfWant.on && !surfWant.ready; i++) await new Promise(r => setTimeout(r, 100)); };      // (for the benchmark: until the photos are there)
 function setPhotoTextures(on) { surfWant.on = on; if (on && surfWant.load) surfWant.load(); surf.uSurfOn.value = on && surfWant.ready ? 1 : 0; }
 setPhotoTextures(surfWant.on);
 // `d*` are the changes of uv over one pixel, taken before any jump in it (another board, another side of a box), so no seams show
@@ -2011,27 +2012,34 @@ vec3 surfTilt(vec3 e, vec3 n, vec2 slope, vec2 dx, vec2 dy, float face) {
 // so its pattern doesn't show from the saddle, and it fades out before it would shimmer.
 const GROUND_PHOTO = `
         float photoNear = 1.0 - smoothstep(260.0, 900.0, dCam);
-        vec3 gn = normalize(cross(dFdx(vDetailPos), dFdy(vDetailPos))); float steep = 1.0 - abs(gn.y), snowy = max(1.0 - notSnow, smoothstep(-0.015, 0.02, base.b - base.r) * smoothstep(0.46, 0.60, lum) * (1.0 - grassy)); float G = grassy * (1.0 - 0.75 * max(bare, 0.4 * hay)) * (1.0 - snowy);
-        float R = smoothstep(0.16, 0.34, steep) * (1.0 - G) * (1.0 - snowy) * (1.0 - smoothstep(1500.0, 3200.0, dCam));
-        if (uSurfOn > 0.5 && G > 0.02) {                                                     // dry, trampled and darker patches in the grass, also far away
-          vec2 wm = mat2(0.80, 0.60, -0.60, 0.80) * wp; float m1 = texture2D(uDetailTex, wm / 330.0).a * 0.6 + texture2D(uDetailTex, wp / 97.0).r * 0.4, m2 = texture2D(uDetailTex, wm / 1270.0 + 0.37).r;
+        vec3 PX = dFdx(-vViewPosition) * mat3(viewMatrix), PY = dFdy(-vViewPosition) * mat3(viewMatrix);       // one pixel in the world (taken from the camera: far from the middle of the map the place itself is too coarse, and the bumps would come out as dots)
+        vec3 gn = normalize(cross(PX, PY)); float steep = 1.0 - abs(gn.y), snowy = max(1.0 - notSnow, smoothstep(-0.015, 0.02, base.b - base.r) * smoothstep(0.46, 0.60, lum) * (1.0 - grassy)); float G = grassy * (1.0 - 0.75 * max(bare, 0.4 * hay)) * (1.0 - snowy);
+        float R = smoothstep(0.16, 0.34, steep) * (1.0 - G) * (1.0 - snowy) * (1.0 - smoothstep(1500.0, 3200.0, dCam)); const mat2 turn = mat2(0.80, 0.60, -0.60, 0.80); vec2 wq = turn * wp;
+        if (uSurfOn > 0.5 && G > 0.02) {                                                     // dry, trampled and darker patches in the grass, also far away (the small ones not: from afar they would stand in rows)
+          float m1 = mix(0.5, texture2D(uDetailTex, wq / 330.0).a, 0.6) + mix(0.5, texture2D(uDetailTex, wp / 97.0).r, 1.0 - smoothstep(350.0, 1200.0, dCam)) * 0.4 - 0.2, m2 = texture2D(uDetailTex, wq / 1270.0 + 0.37).r;
           float dry = smoothstep(0.42, 0.66, m1 * 0.6 + m2 * 0.4), dark = 1.0 - smoothstep(0.32, 0.50, m1);
           diffuseColor.rgb *= mix(vec3(1.0), mix(mix(vec3(0.90, 0.86, 0.80), vec3(1.22, 0.98, 0.74), dry), vec3(0.72, 0.78, 0.74), dark * 0.7), G);
         }
         if (uSurfOn > 0.5 && (photoNear > 0.0 || R > 0.0)) {
-          vec2 X = dFdx(wp), Y = dFdy(wp); const mat2 turn = mat2(0.80, 0.60, -0.60, 0.80); vec2 wq = turn * wp, XQ = turn * X, YQ = turn * Y;
-          float D = max(0.0, 1.0 - G - R - snowy); vec3 T = vec3(0.0); vec2 b = vec2(0.0);                       // how much of the ground is grass, rock, dirt and snow
+          vec2 X = PX.xz, Y = PY.xz, XQ = turn * X, YQ = turn * Y; vec3 T = vec3(0.0), far = vec3(1.0); vec2 b = vec2(0.0);
+          // How much of the ground is grass, dirt and snow. Where two mix, the weaker one gives way: every photo that isn't looked up saves time.
+          float g = smoothstep(0.2, 0.8, G) * (1.0 - R), sn = smoothstep(0.2, 0.8, snowy), D = max(0.0, 1.0 - g - R - sn);
           // (each photo is only looked up while its detail is still bigger than a pixel)
-          #define GROUND_LAY(L, W, S, K) if (W > 0.02) { vec3 far = surfWear(L, wq / (S * 5.7), XQ / (S * 5.7), YQ / (S * 5.7)); if (fwp < 0.25 * S) far = mix(vec3(1.0), far, 0.6) * mix(surfWear(L, wp / S, X / S, Y / S), vec3(1.0), smoothstep(0.12, 0.25, fwp / S)); else far = mix(vec3(1.0), far, 0.6); T += W * mix(vec3(1.0), far, K); if (fwp < 0.5) b += W * surfSlope(L, wp / S, X / S, Y / S); } else T += vec3(W);
-          GROUND_LAY(13, G, 5.5, 0.8) GROUND_LAY(14, D, 6.5, 0.72) GROUND_LAY(17, snowy, 7.0, 0.4)
-          if (G > 0.02) diffuseColor.rgb = mix(diffuseColor.rgb, surfPhoto(13, wq / 21.0, XQ / 21.0, YQ / 21.0) * vec3(1.68, 1.80, 1.25) * (0.35 + lum), 0.46 * G * photoNear);           // (some of the photo's own straw and earth between the green)
+          #define GROUND_LAY(L, W, S, F, A, K) if (W > 0.02) { float n = 1.0 - smoothstep(0.045 * S, 0.12 * S, fwp + 0.6 * steep); far = surfWear(L, wq / F, XQ / F, YQ / F); vec3 t = mix(vec3(1.0), far, A); if (n > 0.0) { t *= mix(vec3(1.0), surfWear(L, wp / S, X / S, Y / S), n); b += W * surfSlope(L, wp / S, X / S, Y / S); } T += W * mix(vec3(1.0), t, K); }
+          if (photoNear > 0.0 && R < 0.98) {
+            GROUND_LAY(14, D, 6.5, 37.0, 0.6, 0.72) GROUND_LAY(17, sn, 7.0, 40.0, 0.6, 0.4) GROUND_LAY(13, g, 5.5, 23.0, 0.15, 0.8)
+            if (g > 0.02) diffuseColor.rgb = mix(diffuseColor.rgb, far * SURF_MEAN[13] * vec3(1.68, 1.80, 1.25) * (0.35 + lum), 0.46 * g * photoNear);           // (some of the photo's own straw and earth between the green)
+          }
           T = mix(vec3(1.0 - R), T, photoNear);
           if (R > 0.02) {                                                                  // cliffs: laid on from the side, so the rock isn't stretched down the wall
-            vec3 P = vDetailPos, PX = dFdx(P), PY = dFdy(P); bool side = steep > 0.35, alongZ = abs(gn.x) > abs(gn.z); vec2 r = !side ? P.xz : alongZ ? P.zy : P.xy, rx = !side ? PX.xz : alongZ ? PX.zy : PX.xy, ry = !side ? PY.xz : alongZ ? PY.zy : PY.xy;
-            T += R * surfWear(6, r / 11.0, rx / 11.0, ry / 11.0) * mix(vec3(1.0), surfWear(6, r.yx / 67.0, rx.yx / 67.0, ry.yx / 67.0), 0.75); if (fwp < 0.5) b += R * surfSlope(6, r / 11.0, rx / 11.0, ry / 11.0); if (R > 0.5) { X = rx; Y = ry; }
+            vec3 P = vDetailPos; bool side = steep > 0.35, alongZ = abs(gn.x) > abs(gn.z); vec2 r = !side ? P.xz : alongZ ? P.zy : P.xy, rx = !side ? PX.xz : alongZ ? PX.zy : PX.xy, ry = !side ? PY.xz : alongZ ? PY.zy : PY.xy;
+            // The photo starts somewhere else in every patch of the wall, so it never lines up into a grid
+            vec4 w = texture2D(uDetailTex, turn * r / 210.0); float k = w.g * 14.0, i = floor(k), f = smoothstep(0.3, 0.7, k - i); vec2 o1 = sin(vec2(3.0, 7.0) * i), o2 = sin(vec2(3.0, 7.0) * (i + 1.0)); r /= 11.0; rx /= 11.0; ry /= 11.0;
+            vec3 t = f < 1.0 ? surfWear(6, r + o1, rx, ry) : vec3(0.0); if (f > 0.0) t = mix(t, surfWear(6, r + o2, rx, ry), f);
+            T += R * t * (0.8 + 0.4 * w.r); if (fwp < 0.5) b += R * surfSlope(6, r + (f < 0.5 ? o1 : o2), rx, ry); if (R > 0.5) { X = rx; Y = ry; }
           }
           diffuseColor.rgb *= T;
-          gPhoto = photoNear; gSlope = b * mix(1.9, 1.2, G) * (1.0 - smoothstep(0.12, 0.5, fwp)); gDx = X; gDy = Y;
+          gPhoto = photoNear; gSlope = b * mix(1.9, 1.2, g) * (1.0 - smoothstep(0.12, 0.45, fwp)); gDx = X; gDy = Y;
         }`;
 // Adds the detail to a terrain material's shader (same code for every ring, so one shader program)
 // Little height field for the ground grit: pebbles, clods and grass-tuft bumps from the existing noise texture
@@ -2112,8 +2120,9 @@ function applyGroundDetail(material) {
         float farFade = 1.0 - smoothstep(600.0, 3000.0, dCam);
 
         // Big patches (hundreds of units across)
-        vec4 lo  = texture2D(uDetailTex, wp / 380.0);
-        vec4 lo2 = texture2D(uDetailTex, wp / 141.0 + vec2(0.37, 0.61));
+        vec2 wr = mat2(0.28, 0.96, -0.96, 0.28) * wp;                       // (turned, so the repeats never line up with a road or a valley)
+        vec4 lo  = texture2D(uDetailTex, wr / 380.0);
+        vec4 lo2 = mix(vec4(0.5), texture2D(uDetailTex, wr / 141.0 + vec2(0.37, 0.61)), 1.0 - smoothstep(500.0, 1800.0, dCam));       // (from afar its repeats would stand in rows)
         float hay  = smoothstep(0.57, 0.72, 0.55 * lo.r + 0.45 * lo2.r) * grassy;
         float lush = smoothstep(0.58, 0.76, 0.55 * lo.a + 0.45 * lo2.a) * grassy * (1.0 - hay);
         float bare = smoothstep(0.62, 0.80, 0.5 * lo2.r + 0.5 * (1.0 - lo.a)) * grassy * (1.0 - hay);
@@ -3207,24 +3216,24 @@ function buildBike(palette) {
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     vertexShader: `
       uniform float uLength;
-      varying vec3 vN; varying vec3 vV; varying float vAlong;
+      varying vec3 vP; varying vec3 vV; varying float vAlong;
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        vN = normalize(normalMatrix * normal);
-        vV = normalize(-mv.xyz);
+        vP = position; vV = -mv.xyz;
         vAlong = clamp(position.z / uLength, 0.0, 1.0);
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: `
-      uniform vec3 uColor; uniform float uIntensity;
-      varying vec3 vN; varying vec3 vV; varying float vAlong;
+      uniform vec3 uColor; uniform float uIntensity; uniform mat3 normalMatrix;
+      varying vec3 vP; varying vec3 vV; varying float vAlong;
       void main() {
-        float f = abs(dot(normalize(vN), normalize(vV)));          // bright in the middle, soft at the edges
-        float a = pow(f, 2.0) * (1.0 - vAlong) * (1.0 - vAlong) * smoothstep(0.0, 0.05, vAlong) * uIntensity;   // nothing at the rim, so no hard outline
+        vec3 n = normalMatrix * vec3(normalize(vP.xy + vec2(1e-5)), -${(HEADLIGHT.beamRadius / HEADLIGHT.beamLength).toFixed(4)});      // the normal of a round cone, worked out here: the flat sides of the model would show as stripes
+        float f = abs(dot(normalize(n), normalize(vV)));          // bright in the middle, soft at the edges
+        float a = f * f * f * (1.0 - vAlong) * (1.0 - vAlong) * smoothstep(0.0, 0.05, vAlong) * uIntensity;   // nothing at the rim, so no hard outline
         gl_FragColor = vec4(uColor, a);
       }`
   });
-  const beamGeo = new THREE.ConeGeometry(HEADLIGHT.beamRadius, HEADLIGHT.beamLength, 20, 1, true);
+  const beamGeo = new THREE.ConeGeometry(HEADLIGHT.beamRadius, HEADLIGHT.beamLength, 40, 1, true);
   beamGeo.translate(0, -HEADLIGHT.beamLength / 2, 0);   // apex at the lamp ...
   beamGeo.rotateX(-Math.PI / 2);                        // ... opening forward (+z)
   const beam = new THREE.Mesh(beamGeo, beamMat);
@@ -9657,7 +9666,7 @@ const puffMat = new THREE.ShaderMaterial({
     varying vec4 vCol; varying float vGlow;
     void main() {
       vec4 mv = modelViewMatrix * vec4(position, 1.0);
-      vCol = pcol; vGlow = psize.y;
+      vCol = pcol; vCol.a *= smoothstep(0.5, 2.0, -mv.z / max(0.3, psize.x)); vGlow = psize.y;       // (a cloud right at the camera thins out instead of filling the screen)
       gl_PointSize = max(2.0, psize.x * uPx / max(0.1, -mv.z));
       gl_Position = projectionMatrix * mv;
     }`,

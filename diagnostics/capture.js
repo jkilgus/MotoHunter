@@ -1,4 +1,4 @@
-// MOTO HUNTER - diagnostics: pictures from your own graphics card (loaded after diagnostics.js, which runs it)
+// MOTO HUNTER - diagnostics: the pictures of the check-up, from your own graphics card (loaded after diagnostics.js, which runs it)
 /* ============================================================================
    Goes through the game and saves what this computer's graphics card really draws, as one zip file:
 
@@ -6,7 +6,8 @@
      motion       eight frames in a row, the middle of the picture at full size: shimmer and flicker show up as differences between them
      clips        a few seconds of real riding as video (left out if the browser can't record)
      scenes.json  for every picture: the scene, the time of day, where the camera was, its size and brightness, and what the card can do
-     report.txt   the same report COPY REPORT gives
+     report.txt   the same report COPY REPORT gives, with the frame rates and what the check-up found
+     report.json  the same as SAVE REPORT FILE
 
    Every scene is set up the same way each time (same luck, same number of steps), so the same picture can be drawn on another computer
    at the same size and the two compared.
@@ -107,7 +108,7 @@
   }
 
   const pick = () => { const m = /[?&]shots=([\w,-]+)/.exec(location.search), ids = m && m[1].split(','), w = q => !ids || ids.includes(q); return { stills: SCENES.filter(s => w(s.id)), motion: MOTION.filter(id => w('motion-' + id)), clips: format() ? CLIPS.filter(id => w('clip-' + id)) : [] }; };
-  P.steps = only => { if (!only || !only.includes('pictures')) return 0; const p = pick(); return p.stills.length + p.motion.length + p.clips.length; };
+  P.steps = only => { if (only && !only.split(',').includes('pictures')) return 0; const p = pick(); return p.stills.length + p.motion.length + p.clips.length; };
   P.run = async progress => {
     const p = pick(), t0 = performance.now(), res = { files: [], scenes: [], failed: [], canRecord: !!format(), seconds: 0 };
     const size = () => canvas.width + 'x' + canvas.height; if (canvas.width > MAX_W) renderer.setPixelRatio(renderer.getPixelRatio() * MAX_W / canvas.width);
@@ -145,17 +146,17 @@
   };
   P.pack = async r => {
     const s = r.shots, text = (name, t) => ({ name, blob: new Blob([t]) });
-    return P.zip([...s.files, text('scenes.json', JSON.stringify({ version: r.version, date: r.date, device: r.device, screenHz: r.screenHz, card: s.card, failed: s.failed, scenes: s.scenes.map(q => Object.assign({}, q, { thumb: undefined })) }, null, 1)), text('report.txt', D.text())]);
+    return P.zip([...s.files, text('scenes.json', JSON.stringify({ version: r.version, date: r.date, device: r.device, screenHz: r.screenHz, card: s.card, failed: s.failed, scenes: s.scenes.map(q => Object.assign({}, q, { thumb: undefined })) }, null, 1)), text('report.txt', D.text()), text('report.json', JSON.stringify(Object.assign(D.report(true), { benchmark: Object.assign({}, r, { shots: undefined }) })))]);
   };
   P.save = async r => {
-    const a = document.createElement('a'); a.href = URL.createObjectURL(await P.pack(r)); a.download = 'motohunter-pictures-' + r.date.slice(0, 16).replace(/[T:]/g, '-') + '.zip';
+    const a = document.createElement('a'); a.href = URL.createObjectURL(await P.pack(r)); a.download = 'motohunter-checkup-' + r.date.slice(0, 16).replace(/[T:]/g, '-') + '.zip';
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   };
+  P.send = r => '<p>Press <b>SAVE EVERYTHING</b> below and attach the file (about ' + Math.max(1, Math.round(r.shots.files.reduce((n, f) => n + f.blob.size, 0) / 1048576)) + ' MB) to a message in the chat. It holds this page, the pictures and clips, your play log, and what your browser and graphics card are called. Your player name is not in it.</p>';
   P.html = r => {
-    const s = r.shots, mb = s.files.reduce((n, f) => n + f.blob.size, 0) / 1048576, stills = s.scenes.filter(q => q.thumb), clips = s.scenes.length - stills.length;
-    return '<p>Took ' + stills.length + (stills.length === 1 ? ' picture' : ' pictures') + (clips ? ' and ' + clips + (clips === 1 ? ' video clip' : ' video clips') : '') + ' on your ' + esc(r.device.graphicsCard) + ' in ' + s.seconds + ' seconds. Press <b>SAVE PICTURES</b> below and attach the file (' + mb.toFixed(0) + ' MB) to a message in the chat.</p>' +
+    const s = r.shots, stills = s.scenes.filter(q => q.thumb), clips = s.scenes.length - stills.length;
+    return '<h3>Pictures</h3><p>Took ' + stills.length + (stills.length === 1 ? ' picture' : ' pictures') + (clips ? ' and ' + clips + (clips === 1 ? ' video clip' : ' video clips') : '') + ' on your ' + esc(r.device.graphicsCard) + ' in ' + s.seconds + ' seconds.</p>' +
       (s.canRecord ? '' : '<p>This browser can\'t record video, so there are only pictures.</p>') + (s.failed.length ? '<p>Did not work: ' + esc(s.failed.join(', ')) + '.</p>' : '') +
-      '<p>The file holds the pictures, the report, and what your browser and graphics card are called. Your player name is not in it.</p>' +
       '<div class="db-shots">' + stills.map(q => '<figure><img alt="" src="' + q.thumb + '"><figcaption>' + esc(q.name) + '</figcaption></figure>').join('') + '</div>';
   };
 })();
