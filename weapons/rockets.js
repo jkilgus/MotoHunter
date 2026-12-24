@@ -90,7 +90,7 @@
   };
 
   function burst(r, foe, thing) {
-    const { x, y, z } = r.p, n = GFX_PHONE ? 0.5 : 1; spawnPuffs(x, y, z, Math.round(22 * n), 'blast'); spawnPuffs(x, y, z, Math.round(16 * n), 'flame'); spawnPuffs(x, y + 0.4, z, Math.round(7 * n), 'bsmoke'); spawnPuffs(x, y, z, 10, 'spark'); if (y - getTerrainHeight(x, z) < 3) spawnPuffs(x, y, z, Math.round(16 * n), 'dirt');
+    const { x, y, z } = r.p, n = GFX_PHONE ? 0.5 : 1; spawnPuffs(x, y, z, Math.round(22 * n), 'blast'); spawnPuffs(x, y, z, Math.round(10 * n), 'fireball'); spawnPuffs(x, y, z, Math.round(8 * n), 'flame'); spawnPuffs(x, y + 0.4, z, Math.round(5 * n), 'plume'); spawnPuffs(x, y, z, 10, 'spark'); if (y - getTerrainHeight(x, z) < 3) spawnPuffs(x, y, z, Math.round(16 * n), 'dirt');
     spawnFlash(x, y, z, 0.3); if (y - getTerrainHeight(x, z) < 4) spawnShockwave(x, z, 40, 13, 1.6); CAMP.shake(x, y, z, 0.4);
     const v = Math.max(0.12, 1 - r.p.distanceTo(camera.position) / 700); S.noise(0.75, { type: 'lowpass', f: 2600, f2: 90, v: 0.85 * v, a: 0.003 }); S.tone(95, 0.45, { f2: 32, v: 0.7 * v, a: 0.003 });
     if (foe) { foe.state.vel.x += r.d.x * 6; foe.state.vel.z += r.d.z * 6; foe.state.vel.y += 3; damageRider(foe, player, ROCKET.direct, x, y, z); }
