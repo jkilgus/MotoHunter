@@ -198,6 +198,8 @@ window.VOICE_LINES = {
  "rosie|You can melee with Q and E buttons": "rosie/you-can-melee-with-q-and-e-buttons",
  "rosie|You can melee with LB and RB buttons": "rosie/you-can-melee-with-lb-and-rb-buttons",
  "rosie|You can melee with * and * buttons": "rosie/you-can-melee-with-any-and-any-buttons",
+ "rosie|You can melee with the RB button": "rosie/you-can-melee-with-the-rb-button",
+ "rosie|You can melee with the * button": "rosie/you-can-melee-with-the-any-button",
  "fuse|Turbine is on. That is the Shift button. Do not hold it past the red. The tape is structural.": "fuse/turbine-is-on-that-is-the-shift-button-do-not-hold-it-past-t",
  "fuse|Turbine is on. That is the * button. Do not hold it past the red. The tape is structural.": "fuse/turbine-is-on-that-is-the-any-button-do-not-hold-it-past-the"
 };

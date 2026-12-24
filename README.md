@@ -71,6 +71,7 @@ These are the default keys. You can change them from **Controls** on the title s
 | **\\** | Cruise control |
 | **C** | First-person view |
 | **V** | Camera distance (drag with the left mouse button to orbit) |
+| **N** | Rear-view mirror: full, only the glass, or off. Its crosshair shows where the rear gun points |
 | **Tab** | Look behind (**Enter** fires the rear gun) |
 | **H** | Enemy health bars |
 | **I** | Engine on / off |
@@ -82,7 +83,7 @@ These are the default keys. You can change them from **Controls** on the title s
 
 If one of these keys was already taken by your own key setup, the new action starts out unbound. Set it from **Controls**.
 
-On a controller, the left stick steers, the right stick moves the camera, **Y** changes the camera distance, **B** locks on to a target, D-pad right pulls a wheelie, and Start pauses the game. Xbox and Moga controllers work as they are. If another controller has its buttons mixed up, use **Set up controller** on the Controls page.
+On a controller, the left stick steers, the right stick moves the camera, **Y** changes the camera distance, **B** locks on to a target, **LB** fires the rear gun, **RB** punches toward the nearest enemy, D-pad right pulls a wheelie, D-pad down changes the mirror, and Start pauses the game. Xbox and Moga controllers work as they are. If another controller has its buttons mixed up, use **Set up controller** on the Controls page.
 
 ### Grip
 
@@ -117,7 +118,7 @@ For scripts: `?benchmark=1` runs the check-up when the page opens (`&rides=wavy,
 ## Files
 
 - `index.html` is the page, with the menus and the on-screen display.
-- `Dirtbike3D_v4.6.3.js` is the game itself: terrain, physics, riders, AI, weapons and the first mission.
+- `Dirtbike3D_v4.6.4.js` is the game itself: terrain, physics, riders, AI, weapons and the first mission.
 - `campaign/` holds the story:
   - `missions.js` is missions 2 to 10, written as short scripts: places, waves, radio lines and cutscenes. Start here to change a mission.
   - `engine.js` runs them: enemy behavior, radar, targeting, radio voices, trucks, jets, checkpoints.
@@ -125,7 +126,7 @@ For scripts: `?benchmark=1` runs the check-up when the page opens (`&rides=wavy,
   - `props.js` and `kit.js` are the buildings, trucks, signs and people, and the small toolkit that builds them.
   - `ui.js` and `campaign.css` are the title screen, road map, story cards, garage and receipts.
 - `diagnostics/` holds the reports, checks, controller test, check-up, picture taker and play log. It wraps the game's functions from outside, so the game runs without it.
-- `textures/` holds the wood photos for the Giant Tree's ramp.
+- `textures/` holds the photos on every surface: `surfaces.jpg` packs 18 of them (planks, tin, rust, brick, bark, mud, grass, snow and so on), `surfaces_normal.jpg` their bumps, and `planks*.jpg` are the Giant Tree's ramp. Browsers don't let a page opened straight from disk read them, so there the game falls back to its plain drawn surfaces.
 - `music/` and `sound/` hold the soundtrack and the title voice. `sound/voice/` holds the recorded radio lines, one folder per character.
 - `tools/voice/` makes those recordings. After changing or adding a radio line, run `node tools/voice/lines.js --check` to see what is missing and `render.py` to record it (the steps are at the top of that file). Until then the browser's own voice reads the new line.
 - `manifest.json` and `icons/` let phones add the game to the home screen.
