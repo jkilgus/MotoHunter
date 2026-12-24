@@ -12,6 +12,7 @@ v4.6.7
 - The headlight beam is smooth, without stripes.
 - Smoke and fire right at the camera thin out instead of filling the screen.
 - The oil on the garage floor looks like oil, not like black paper cutouts.
+
 v4.6.6
 - The voices take their time now. There is a real pause after every sentence and exclamation, a longer one where a line trails off, and a short breath at commas. The Lynx and Sable take longer ones; Fuse and the clan hurry.
 - Everybody on the radio talks more like the outskirts: "They've got Pike! Stay on 'em!" instead of "They have Pike! Stay on them!". The captions say the same words.
