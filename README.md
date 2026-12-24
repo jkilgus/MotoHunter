@@ -114,7 +114,7 @@ For scripts: `?benchmark=1` runs the check-up when the page opens (`&rides=wavy,
 ## Files
 
 - `index.html` is the page, with the menus and the on-screen display.
-- `Dirtbike3D_v4.6.2.js` is the game itself: terrain, physics, riders, AI, weapons and the first mission.
+- `Dirtbike3D_v4.6.3.js` is the game itself: terrain, physics, riders, AI, weapons and the first mission.
 - `campaign/` holds the story:
   - `missions.js` is missions 2 to 10, written as short scripts: places, waves, radio lines and cutscenes. Start here to change a mission.
   - `engine.js` runs them: enemy behavior, radar, targeting, radio voices, trucks, jets, checkpoints.
@@ -122,7 +122,7 @@ For scripts: `?benchmark=1` runs the check-up when the page opens (`&rides=wavy,
   - `props.js` and `kit.js` are the buildings, trucks, signs and people, and the small toolkit that builds them.
   - `ui.js` and `campaign.css` are the title screen, road map, story cards, garage and receipts.
 - `diagnostics/` holds the reports, checks, controller test, check-up, picture taker and play log. It wraps the game's functions from outside, so the game runs without it.
-- `textures/` holds the wood photos for the Giant Tree's ramp.
+- `textures/` holds the photos on every surface: `surfaces.jpg` packs 18 of them (planks, tin, rust, brick, bark, mud, grass, snow and so on), `surfaces_normal.jpg` their bumps, and `planks*.jpg` are the Giant Tree's ramp. Browsers don't let a page opened straight from disk read them, so there the game falls back to its plain drawn surfaces.
 - `music/` and `sound/` hold the soundtrack and the title voice.
 - `manifest.json` and `icons/` let phones add the game to the home screen.
 - `ChangeLog.txt` lists what changed in each version.

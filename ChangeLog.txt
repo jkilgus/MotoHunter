@@ -2,6 +2,14 @@ MOTO HUNTER - CHANGE LOG
 Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
+v4.6.3
+- The whole game wears real photo textures now, with bumps that catch the light, and it has not been washed in years: flaking paint on the houses, tin with rust running down from the nails, crumbling brick, stained concrete, cracked asphalt, bark, and rock on the cliffs.
+- Bikes and riders are dirty: caked tires, chipped tanks and helmets, rusty pipes, and mud that gets thicker toward the ground. No two riders are dirty in the same places.
+- The ground is real grass, stony dirt, rock and snow, with dry and trampled patches. The bumps no longer stop in rings a little way from the bike.
+- The road's square asphalt patches are gone.
+- New on the Graphics page: "Photo textures" turns all of it off for a slower computer. With the Phone preset it starts switched off. Opened straight from disk, without a web server, the game keeps its old plain surfaces, because browsers block the pictures there.
+- All 18 photos are free to use (CC0, from Poly Haven) and listed in CREDITS.md.
+
 v4.6.2
 - The rear gun has aim assist now, just like the front gun: with an enemy near its sights behind you, the shots lead them and converge on them. It works while you look behind, when you fire it blind with its own key, and for a pistol fired back over the shoulder. In a mission it finds whoever is chasing you by itself, even while your lock is on somebody in front.
 - The brackets round a target behind you turn red when the assist has them, the same as in front.
