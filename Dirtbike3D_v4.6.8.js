@@ -5730,7 +5730,7 @@ function stepWarehouse() {
       if (!last.boosted) { last.boosted = true; dbgLog('Last squad rider gets +50% power'); }
     } else if (left.length === 0 && !W.bossWait && !aiRiders.some(r => r.ai.hostile && !r.ai.boss && !r.state.crashed && !r.dead)) {      // every rider is down before anyone got there: the Commander waits until you are near his warehouse
       W.bossWait = true; dbgLog('All riders down before the warehouse - the Commander waits for you to get within 300 units');
-      speakLine('Great job sugar. Now get to that warehouse at the end of the road!');
+      speakLine('Great job, sugar. Now get to that warehouse at the end of the road!');
     }
   }
   if (ms && !ms.done && W.bossWait && !W.bossSpawned && ps && !ps.crashed && warehouseBodyDist(ps.pos.x, ps.pos.z, WAREHOUSE2) <= 300) {
