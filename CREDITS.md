@@ -32,6 +32,15 @@ Work by other people that is used in Moto Hunter. The game's own code is covered
 | `textures/surfaces.jpg`, `textures/surfaces_normal.jpg` (picture 17) | Hessian 230 | colormass, Rico Cilliers, Poly Haven | CC0 | https://polyhaven.com/a/hessian_230 | made 512 pixels wide, shading (AO) baked into the color, bumps saved as grey slopes, all 18 packed into one picture |
 | `textures/surfaces.jpg`, `textures/surfaces_normal.jpg` (picture 18) | Snow 02 | Rob Tuytel, Poly Haven | CC0 | https://polyhaven.com/a/snow_02 | made 512 pixels wide, shading (AO) baked into the color, bumps saved as grey slopes, all 18 packed into one picture |
 
+## Radio voices
+
+The lines in `sound/voice/` are computer speech, made for this game with `tools/voice/render.py`. No actor was recorded for them, and the model itself is not part of this repo.
+
+| What | By | License | Source | Changes made |
+| --- | --- | --- | --- | --- |
+| Kokoro-82M v1.0, the text-to-speech model that spoke the lines (voices af_heart, am_michael, am_puck, bf_emma, bm_lewis, am_fenrir, am_eric, am_echo, am_onyx, bm_george) | hexgrad | Apache 2.0 | https://github.com/hexgrad/kokoro | Pitch and pace set per character, then a CB radio sound added |
+| kokoro-onnx, which runs the model | thewh1teagle | MIT | https://github.com/thewh1teagle/kokoro-onnx | None |
+
 ## Adding art or audio
 
 - Only use work under **CC0** or **CC BY**. Check the license on the item's own page, because OpenGameArt and Freesound also host licenses that don't fit here, such as CC BY-NC, CC BY-SA and GPL.
