@@ -2,6 +2,13 @@ MOTO HUNTER - CHANGE LOG
 Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
+v4.5.9
+- The Giant Tree's ramp is built of real weathered boards now: photographed wood with bumps that catch the light, every board different, a pale worn riding line, damp patches, moss along the trunk, a timber along the open edge, and log ends and braces holding it up. The exit roads match, and the trunk has proper bark up close.
+- Steering with a stick (controller or touch) is much gentler near the middle, most of all above 60 mph, so small corrections stay small. All the way over is still a full turn.
+- Your bike turns about 30% harder at full steer and leans further (about 45 degrees instead of 36), with the keyboard too. The AI riders handle as before.
+- Controller: Y now changes the camera distance and B locks on to a target. The left stick already leans you back and forward in the air; the hard pull for a wheelie moved to D-pad right. If you had changed any of these buttons yourself, yours stay.
+- Sound: the game now listens to its own engine. If it ever goes silent while running, the sound is restarted within half a second, and Diagnostics notes what was wrong. Switching the engine on or off is in the report too.
+
 v4.5.8
 - Fixed: enemies with rifles (gunners, heavies, jet riders, Sable, the Lynx and some of the riders in The Big Break) and gun nests could never hit you or your friends, because their bullets had no speed. Their shots now fly and hit. The new check-up found this.
 - Tuned so the missions stay fair: rifles, bosses and gun nests hurt you less than their full damage, and a gun nest's shots scatter, so it is dangerous up close and wild from afar. The numbers are in one place, HURT in campaign/engine.js.

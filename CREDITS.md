@@ -12,7 +12,7 @@ Work by other people that is used in Moto Hunter. The game's own code is covered
 
 | File in this repo | Original title | By | License | Source | Changes made |
 | --- | --- | --- | --- | --- | --- |
-| *None yet* | | | | | |
+| `textures/planks.jpg`, `textures/planks_normal.jpg` | Weathered Brown Planks | Dimitrios Savva (photography), Rico Cilliers (processing), Poly Haven | CC0 | https://polyhaven.com/a/weathered_brown_planks | 1K version; shifted so the tile's edge falls between two boards, shading (AO) baked into the color, saved again as JPG |
 
 ## Adding art or audio
 
