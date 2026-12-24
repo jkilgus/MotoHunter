@@ -2,6 +2,16 @@ MOTO HUNTER - CHANGE LOG
 Author: James Bjarne Kilgus
 Newest version first. Each entry is the summary delivered with that version.
 
+v4.6.4
+- Fixed from the pictures James took on his own graphics card:
+- Explosions have no hard edges any more. The see-through dome is a soft glow, the shockwave is a soft ring, and the fire can be seen: it starts yellow, cools to red and leaves a loose cloud of smoke. Before, black smoke hid the flames.
+- Dirt trails have smooth edges. On hillsides they were zigzags as wide as the ground's grid. They can also be seen from much farther away now, for example from the glider.
+- The dark lines across the land under the glider are gone.
+- Street lamps and the headlight throw soft light into the air instead of solid-looking cones.
+- The headlight no longer turns bumpy ground into white and black stripes. It was worst on snow and on the quarry walls.
+- Fork legs and swingarms no longer go pure white in the sun.
+- Smoke puffs are softer at the rim.
+
 v4.6.3
 - The whole game wears real photo textures now, with bumps that catch the light, and it has not been washed in years: flaking paint on the houses, tin with rust running down from the nails, crumbling brick, stained concrete, cracked asphalt, bark, and rock on the cliffs.
 - Bikes and riders are dirty: caked tires, chipped tanks and helmets, rusty pipes, and mud that gets thicker toward the ground. No two riders are dirty in the same places.
