@@ -1,4 +1,4 @@
-// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.5.6.js | Version 4.5.6 | Built 2026-12-23 15:41 EST (America/New_York) | Author: James Bjarne Kilgus
+// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.5.8.js | Version 4.5.8 | Built 2026-12-24 07:31 EST (America/New_York) | Author: James Bjarne Kilgus
 /* ============================================================================
    3D DIRTBIKE HILLS
 
@@ -88,7 +88,7 @@ const MANUAL_SHIFT_COOLDOWN = 45;  // physics steps
 const CAMP = { obstacles: [], obsVersion: 0 };
 const BOT = { on: false, controls: null, god: false, auto: null, log: [] };
 function botEvent(type, msg) { if (!BOT.on) return; BOT.log.push({ t: Math.round(simTime * 100) / 100, type, msg }); if (BOT.log.length > 3000) BOT.log.shift(); }   // the bot's event log (does nothing in normal play)   // the test interface, see the BOT INTERFACE section near the end
-const GAME_VERSION = '4.5.6';        // shown on the title screen (see the version rule at the top of this file)
+const GAME_VERSION = '4.5.8';        // shown on the title screen (see the version rule at the top of this file)
 const GRAVITY = 0.34;
 const BIKE_MASS = 2.5;             // heavier = engine/brake/drag forces change speed more slowly (more momentum feel)
 const DRIVE_FORCE = 0.22;          // wheel push per step in top gear at peak torque (shorter gears multiply it)
@@ -2236,7 +2236,7 @@ const HEADLIGHT = {
 const CALIBERS = {
   gold:   { name: 'Golden tracer', color: [1.00, 0.66, 0.14], damage: 2 },
   orange: { name: 'Orange tracer', color: [1.00, 0.36, 0.05], damage: 2 },
-  hostile: { name: 'Red tracer', color: [1.00, 0.12, 0.08], damage: 2 },   // the ambush riders: same punch as yours
+  hostile: { name: 'Red tracer', color: [1.00, 0.12, 0.08], damage: 2, speed: 1 },   // the ambush riders: same punch as yours
   hostile9: { name: 'Red tracer (9mm)', color: [1.00, 0.12, 0.08], damage: 1, speed: 0.85, tracer: 1.9 },
   w762:  { id: 'w762', name: '7.62x39 Full-Auto', color: [1.00, 0.66, 0.14], damage: 2, speed: 1 },
   mm9:   { id: 'mm9',  name: '9mm Full-Auto', color: [1.00, 1.00, 1.00], damage: 1, speed: 0.85, tracer: 1.9 },   // white tracer, 85% of the rifle round's speed
@@ -8210,7 +8210,8 @@ function makePlankMaterial(color, width = 0, moss = 0) {
   // the branch clusters: hollow cones of needles, split into arcs so each exit road has a gap through every cluster it passes
   const greens = [0x2f5d34, 0x3a6f3c, 0x2a5530, 0x366a38, 0x2f5d34];
   GT.tiers.forEach((t, i) => {
-    const prof = [new THREE.Vector2(t.Rin, t.b), new THREE.Vector2(t.Rb, t.b), new THREE.Vector2(t.Rin, t.b + t.H), new THREE.Vector2(t.Rin, t.b)];
+    const rin = t.Rin + i * 2;                           // the clusters overlap in height, so their inner walls may not stand in the same place (they would flicker through each other)
+    const prof = [new THREE.Vector2(rin, t.b), new THREE.Vector2(t.Rb, t.b), new THREE.Vector2(rin, t.b + t.H), new THREE.Vector2(rin, t.b)];
     const gaps = GT.exits.filter(e => e.yb >= t.b - 150 && e.yb <= t.b + t.H).map(e => { const hw = 0.5 * (46 / ((t.Rin + t.Rb) / 2)) + 0.045; let a = ((e.phi - hw) % TWO + TWO) % TWO; return [a, a + 2 * hw]; }).sort((a, b) => a[0] - b[0]);
     const arcs = []; let from = 0;
     if (!gaps.length) arcs.push([0, TWO]);
