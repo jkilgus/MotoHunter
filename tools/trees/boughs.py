@@ -82,5 +82,5 @@ def bleed(im):
 twigs = load(); sheet = Image.new('RGBA', (CELL * 2, CELL * 2), (58, 78, 40, 0))
 for i, (seed, spread, full) in enumerate([(3, 0.47, 1.0), (11, 0.42, 1.1), (23, 0.50, 0.9), (42, 0.36, 1.15)]):
     sheet.paste(bough(twigs, seed, spread, full), (i % 2 * CELL, i // 2 * CELL))
-sheet = bleed(sheet); sheet.save(OUT, quality=82, method=6, exact=True, alpha_quality=80)
+sheet = bleed(sheet); sheet.save(OUT, quality=72, method=6, exact=True, alpha_quality=80)
 a = np.asarray(sheet); m = a[..., 3] > 128; print(OUT, OUT.stat().st_size, 'average color', (a[m][:, :3].mean(0) / 255).round(3), 'covered', m.mean().round(3))

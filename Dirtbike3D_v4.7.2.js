@@ -1,4 +1,4 @@
-// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.6.6.js | Version 4.6.6 | Built 2026-12-24 09:23 EST (America/New_York) | Author: James Bjarne Kilgus
+// MOTO HUNTER - 3D Dirtbike Hills | Dirtbike3D_v4.7.2.js | Version 4.7.2 | Built 2026-12-24 10:10 EST (America/New_York) | Author: James Bjarne Kilgus
 /* ============================================================================
    3D DIRTBIKE HILLS
 
@@ -88,7 +88,7 @@ const MANUAL_SHIFT_COOLDOWN = 45;  // physics steps
 const CAMP = { obstacles: [], obsVersion: 0 };
 const BOT = { on: false, controls: null, god: false, auto: null, log: [] };
 function botEvent(type, msg) { if (!BOT.on) return; BOT.log.push({ t: Math.round(simTime * 100) / 100, type, msg }); if (BOT.log.length > 3000) BOT.log.shift(); }   // the bot's event log (does nothing in normal play)   // the test interface, see the BOT INTERFACE section near the end
-const GAME_VERSION = '4.6.6';        // shown on the title screen (see the version rule at the top of this file)
+const GAME_VERSION = '4.7.2';        // shown on the title screen (see the version rule at the top of this file)
 const GRAVITY = 0.34;
 const BIKE_MASS = 2.5;             // heavier = engine/brake/drag forces change speed more slowly (more momentum feel)
 const DRIVE_FORCE = 0.22;          // wheel push per step in top gear at peak torque (shorter gears multiply it)
@@ -146,6 +146,19 @@ const SLIDE = {
   spinLoss: 0.15, pivotLoss: 0.35,   // drive lost to a sliding tyre, and how much more in a power turn
   carry: 0.75,            // sliding sideways turns into going forward again as the tyre bites; the rest of that speed is lost to the dirt
   maxAngle: 0.7, maxPivot: 1.25,     // how far sideways the bike gets before the swing fades (rad), at speed / in a power turn
+};
+// --- A little wheelie (your own bike only; see applyPitchControls): hold back on the stick and accelerate from a slower speed
+// How high the front comes up follows your lean, the throttle and how hard the bike is really pushing, so easing any of them sets it down again.
+// It settles at an angle instead of tipping, so it can't throw you off. (The wheelie button is the hard pull that can.)
+const LEAN_WHEELIE = {
+  angle: 0.38,             // the most it aims for (rad above the ground's slope)
+  stick: [0.3, 0.85],     // stick back: nothing below the first (so a sloppy turn stays on two wheels), all of it above the second
+  steer: 0.7, steerUp: 0.25,   // how much of it a full turn takes away with the front wheel still down / once it is up
+  turn: 0.35,             // how much of the normal turning is left with the front up (you steer it with your weight)
+  mph: [24, 46],          // all of it below the first speed, gone above the second
+  push: 0.13,             // the drive that counts as full (a short gear on grass, about three quarters of the throttle)
+  response: 0.12,         // how quickly the rider's pull builds up and goes (per step)
+  top: 1.0,               // never nearer to vertical than this, slope and all (rad)
 };
 // --- How the bike and rider sit on a slope
 // A bike pushed fully flat against a hillside would sit exactly perpendicular to it (like a parked
@@ -2535,6 +2548,7 @@ const CALIBERS = {
   mm9:   { id: 'mm9',  name: '9mm Full-Auto', color: [1.00, 1.00, 1.00], damage: 1, speed: 0.85, tracer: 1.9 },   // white tracer, 85% of the rifle round's speed
 };
 CALIBERS.pistol = { id: 'pistol', name: '9mm Semi-Auto', color: [1.00, 1.00, 1.00], damage: 1, speed: 0.85, tracer: 1.9, semi: true, mag: 20, reserves: 5 };   // one shot per press; 20 rounds a magazine and 5 spare magazines
+CALIBERS.rocket = { id: 'rocket', name: 'Fire and Forget', color: [1.00, 0.66, 0.14], damage: 0, speed: 1, rocket: true };   // a hard point loaded with rockets instead of a machine gun (weapons/rockets.js). Fires three straight, dumb-fire rockets
 const CALIBER_LIST = [CALIBERS.w762, CALIBERS.mm9, CALIBERS.pistol];
 
 const GUN = {
@@ -4134,7 +4148,9 @@ function createBikeState(x, z, yaw = 0, bike = BIKES.b125) {
 
     slide: 0,           // 0..1 how far the rear tyre has lost its sideways grip (the player only, see updateSlide)
     slipAngle: 0,       // while it slides: how far the bike points away from where it is going (rad, + = left)
-    rearLoad: 1, rearMu: SLIDE.mu, rearPull: 0,   // what the last step found at the rear tyre: weight on it, grip under it, engine push against what it can hold
+    rearLoad: 1, rearMu: SLIDE.mu, rearPull: 0, rearPush: 0,   // what the last step found at the rear tyre: weight on it, grip under it, engine push against what it can hold, and what it really pushed
+    wheelie: 0,         // the front-up angle the rider is leaning back for right now (rad, the player only, see LEAN_WHEELIE)
+    frontUp: 0,         // 0..1 the front wheel is really off the ground because of that (smoothed)
 
     // Run status
     crashed: false,
@@ -4378,7 +4394,7 @@ const ACTIONS = [
   { id: 'gunLink', label: 'Link / unlink guns', def: 'KeyK' },
   { id: 'glider', label: 'Hang glider', def: 'Space' },
   { id: 'jet', label: 'Sweep wings back / jet boosters (hold)', def: 'ShiftLeft' },
-  { id: 'target', label: 'Lock on / next target', def: 'KeyF' },
+  { id: 'target', label: 'Lock on / next target (hold: aim at the tires)', def: 'KeyF' },
   { id: 'cruise', label: 'Cruise control (full throttle)', def: 'Backslash' },
   { id: 'healthbars', label: 'Enemy health bars', def: 'KeyH' },
   { id: 'view', label: 'First person view (switches between the two first person views)', def: 'KeyC' },
@@ -4856,6 +4872,7 @@ function renderHelp() {
     k('fire') + ': Fire machine gun(s)',
     inputIsPad && padBindings.melee >= 0 ? k('melee') + ': Punch toward the nearest enemy' : k('meleeL') + ' / ' + k('meleeR') + ': Punch left / right',
     k('gun1') + ' / ' + k('gun2') + ' / ' + k('gun3') + ': Fire only gun 1 / gun 2 / the rear gun',
+    k('target') + ': Lock on / next target (hold: aim at the tires)',
     k('gunLink') + ': Link / unlink the guns',
     k('glider') + ': Hang glider out / in (' + (inputIsPad ? '<b>L-Stick</b> tilts forward / back and banks' : k('gas') + ' / ' + k('brake') + ' tilt forward / back') + ')',
     k('cruise') + ': Cruise control (hold throttle)',
@@ -5019,7 +5036,12 @@ function setGuns(on, cals, link) {
   for (let gi = 0; gi < 3; gi++) { const id = CALIBERS[cals[gi]] && CALIBERS[cals[gi]].id ? cals[gi] : 'w762'; player.gunCal[gi] = CALIBERS[id]; document.getElementById('bs-cal' + (gi + 1)).value = id; }
   player.gunLink = link; gunLinkCheck.checked = link; player.ammo = [];
 }
-function missionGunSet() { const L = MISSION_LOADOUT, mg = !!profile.mg; return { on: [L.gun1, mg && L.gun2 !== false, mg && L.gun3 !== false], cals: [mg ? 'mm9' : 'pistol', 'mm9', 'mm9'] }; }
+function missionGunSet() {                                         // which hard points are on, and what each carries (a gun calibre, or 'rocket')
+  const L = MISSION_LOADOUT, mg = !!profile.mg, rkOk = !!(CAMP.up && CAMP.up('rockets') > 0);
+  const avail = [true, mg, mg], rock = i => rkOk && avail[i] && !!L['rk' + (i + 1)];     // a hard point you have unlocked, set to rockets
+  const on = [L.gun1, mg && L.gun2 !== false, mg && L.gun3 !== false].map((v, i) => v || rock(i));
+  return { on, cals: [rock(0) ? 'rocket' : (mg ? 'mm9' : 'pistol'), rock(1) ? 'rocket' : 'mm9', rock(2) ? 'rocket' : 'mm9'] };
+}
 function resetMissionGuns() { const g = missionGunSet(); setGuns(g.on, g.cals, loadSetting('gunLink', '1') === '1'); }
 function restoreFreeRideGuns() { setGuns([loadSetting('gun1', '1') === '1', loadSetting('gun2', '0') === '1', loadSetting('gun3', '0') === '1'], [loadSetting('cal0', 'w762'), loadSetting('cal1', 'w762'), loadSetting('cal2', 'w762')], loadSetting('gunLink', '1') === '1'); }
 function setGunLink(on) { player.gunLink = on; gunLinkCheck.checked = on; saveSetting('gunLink', on ? '1' : '0'); }
@@ -5051,7 +5073,7 @@ for (let gi = 0; gi < 3; gi++) {
   const saved = loadSetting('cal' + gi, 'w762');
   sel.value = CALIBERS[saved] && CALIBERS[saved].id ? saved : 'w762';
   player.gunCal[gi] = CALIBERS[sel.value];
-  sel.addEventListener('change', e => { player.gunCal[gi] = CALIBERS[e.target.value]; saveSetting('cal' + gi, e.target.value); e.target.blur(); });
+  sel.addEventListener('change', e => { player.gunCal[gi] = CALIBERS[e.target.value]; saveSetting('cal' + gi, e.target.value); if (e.target.value === 'rocket' && !player.gunOn[gi]) { player.gunOn[gi] = true; [gun1Check, gun2Check, gun3Check][gi].checked = true; saveSetting('gun' + (gi + 1), '1'); } e.target.blur(); });
 }
 // Bikes: two checkboxes that behave like a choice (the one you pick is the only one ticked); the bike swap restarts you at the spawn
 const bikeChecks = { b125: document.getElementById('bs-bike-b125'), b80: document.getElementById('bs-bike-b80') };
@@ -5786,7 +5808,7 @@ function startJustRide(level) {
   player.gunOn = mask;
   [gun1Check, gun2Check, gun3Check].forEach((c, i) => { c.checked = mask[i]; });
   for (let gi = 0; gi < 3; gi++) {
-    const id = 'mm9';                                      // all three 9mm Full-Auto
+    const id = loadSetting('cal' + gi, '') === 'rocket' ? 'rocket' : 'mm9';     // 9mm Full-Auto, unless you set that hard point to rockets in Bike Setup
     player.gunCal[gi] = CALIBERS[id];
     document.getElementById('bs-cal' + (gi + 1)).value = id;
   }
@@ -6153,7 +6175,7 @@ function doAction(action) {
   else if (action === 'lights') player.lights = !player.lights;
   else if (action === 'healthbars') game.enemyBars = !game.enemyBars;
   else if (action === 'glider') toggleGlider(player);
-  else if (action === 'target') { if (CAMP.nextTarget) CAMP.nextTarget(); }
+  else if (action === 'target') { if (CAMP.pressTarget) CAMP.pressTarget(); else if (CAMP.nextTarget) CAMP.nextTarget(); }
   else if (action === 'gunLink') setGunLink(!player.gunLink);
   else if (action === 'cruise') player.cruise = !player.cruise;
   else if (action === 'view') setViewMode(viewMode === 1 ? 2 : 1);   // chase -> first person, then between the two first person views
@@ -6472,7 +6494,7 @@ function solveWheelPhysics(rider, mountWorld, prevComp, isRear, gas, brake, forw
   const gasAmt = gas ? (ctl && ctl.gasAmt !== undefined ? ctl.gasAmt : 1) : 0;          // how far the throttle / brake is pulled (the keyboard and the AI are all or nothing)
   const brakeAmt = brake ? (ctl && ctl.brakeAmt !== undefined ? ctl.brakeAmt : 1) : 0;
   const rb = (ctl && ctl.rearBrake) || 0;                                               // rear brake: 0..1
-  if (isRear) state.rearLock = 0;
+  if (isRear) { state.rearLock = 0; state.rearPush = 0; }
 
   const mine = state === player.state;
   let groundY = getTerrainHeight(mountWorld.x, mountWorld.z), bad = mine ? badGround(mountWorld.x, mountWorld.z) : 0;
@@ -6510,7 +6532,8 @@ function solveWheelPhysics(rider, mountWorld, prevComp, isRear, gas, brake, forw
 
     // Critically damped pitch & roll alignment (eliminates valley porpoising)
     const localNormal = normal.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), -state.yaw);
-    const targetPitch = Math.atan2(localNormal.z, localNormal.y);
+    const targetPitch = Math.atan2(localNormal.z, localNormal.y);          // (+ = downhill ahead)
+    const frontUp = Math.max(0, Math.min(state.wheelie, LEAN_WHEELIE.top + targetPitch));
     const terrainRoll = -Math.atan2(localNormal.x, localNormal.y);
     // The bike only partly follows a sideways slope (see BALANCE), with the cornering lean on top
     const targetRoll = terrainRoll * BALANCE.bikeRollFollow + state.leanTarget;
@@ -6518,7 +6541,7 @@ function solveWheelPhysics(rider, mountWorld, prevComp, isRear, gas, brake, forw
     state.terrainPitch = targetPitch;
 
     const wheelieNow = isRear && state.leanModel && !state.frontGround && (targetPitch - state.pitch) > 0.03;     // front wheel up: the bike pivots on its rear tyre, the ground does not level it
-    state.angVel.x += ((wheelieNow ? 0 : (targetPitch - state.pitch) * 0.028) - state.angVel.x * 0.14) * TICK_SCALE;
+    state.angVel.x += ((wheelieNow ? 0 : (targetPitch - frontUp - state.pitch) * 0.028) - state.angVel.x * 0.14) * TICK_SCALE;
     state.angVel.z += state.fastLean ? ((targetRoll - state.roll) * 0.16 - state.angVel.z * 0.5) * TICK_SCALE : ((targetRoll - state.roll) * 0.032 - state.angVel.z * 0.14) * TICK_SCALE;
 
     // Gentle safety floor only if completely bottomed out
@@ -6554,7 +6577,9 @@ function solveWheelPhysics(rider, mountWorld, prevComp, isRear, gas, brake, forw
       const engineDrive = getWheelDrive(state.bike, setup, state.gear, state.rpm) * limiter;
       state.climb = slopeForward.y;                              // how steep the ground is ahead, for the automatic gearbox
 
-      const maxDrive = grip.staticMu * normalLoad * 0.72 / BIKE_MASS;
+      const pulled = mine ? clamp(state.wheelie / 0.1, 0, 1) : 0;                               // leaning back must not be a way to go faster: with the front up the rear tyre carries the whole bike,
+      const driveLoad = pulled > 0 ? Math.min(normalLoad, 1.8 + (0.76 - 1.8) * pulled) : normalLoad;      // but what it can push then is no more than on two wheels
+      const maxDrive = grip.staticMu * driveLoad * 0.72 / BIKE_MASS;
       if (mine) state.rearPull = engineDrive / Math.max(1e-6, grip.staticMu * 0.82 * 0.72 / BIKE_MASS);
       // Past the tyres' grip the rear wheel spins. Extra power above the 200% default still helps a little
       // (the more power, the more the spinning tyre claws), so cranking the slider keeps paying off.
@@ -6572,6 +6597,7 @@ function solveWheelPhysics(rider, mountWorld, prevComp, isRear, gas, brake, forw
         state.wheelSlip = Math.max(state.wheelSlip, 0.8 * slide * gasAmt);
       }
       aLong += longForce;
+      state.rearPush = longForce;
       state.vel.addScaledVector(slopeForward, perStep(longForce));
       // Weight transfer: the drive force pushes at the ground, so it twists the bike about the rear contact patch
       // by (acceleration x height of the centre of gravity above that patch). Gravity twists it back by
@@ -6675,7 +6701,7 @@ function updateSlide(state, controls, forwardSpeed, bars) {
     const gas = controls.gas ? Math.pow(controls.gasAmt !== undefined ? controls.gasAmt : 1, S.powerCurve) * S.power * (1 - Math.exp(-S.powerBend * state.rearPull)) : 0;
     const brake = controls.brake && forwardSpeed > 1 ? (controls.brakeAmt !== undefined ? controls.brakeAmt : 1) * S.brake : 0;
     const budget = Math.pow(state.rearMu / S.mu, S.muPower) * Math.sqrt(clamp(state.rearLoad, 0.35, 1.3)) * (1 + S.climb * clamp(state.climb || 0, 0, 0.6)) * (1 - S.hang * state.slide);
-    const turning = Math.max(smoothstep01((Math.abs(bars) - 0.1) / 0.35), state.slide * smoothstep01(Math.abs(angle) / 0.25));      // straight ahead a spinning wheel just spins
+    const turning = Math.max(smoothstep01((Math.abs(bars) - 0.1) / 0.35), state.slide * smoothstep01(Math.abs(angle) / 0.25)) * (1 - clamp(state.wheelie / 0.12, 0, 1));      // straight ahead a spinning wheel just spins, and a bike on its back wheel has all its weight on it
     want = smoothstep01((Math.hypot(corner, Math.max(gas, brake) * keys) / budget - 1) / S.window) * turning;
   }
   state.slide += (want - state.slide) * gainPerStep(want > state.slide ? S.rise : S.fall);
@@ -6702,7 +6728,7 @@ function applySteeringAndLean(state, controls, forwardSpeed) {
   // 1. How far the bars may turn at this speed
   const grip = (cfg.gripBase + cfg.gripGain * smoothstep01(Math.abs(forwardSpeed) / cfg.gripSpeed)) * TICK_SCALE * TICK_SCALE;   // acceleration per step^2
   const tanLimit = sAbs > 1e-4 ? Math.min(Math.tan(cfg.lockAngle), grip * state.wheelBase / (sAbs * sAbs)) : Math.tan(cfg.lockAngle);
-  const maxBarAngle = Math.atan(tanLimit);
+  const maxBarAngle = Math.atan(tanLimit * (1 - (1 - LEAN_WHEELIE.turn) * state.frontUp));       // on the back wheel the bike only turns a little
   const fast = !!controls.analog;                         // stick: the bars follow it at once
   state.fastLean = fast;
   state.steerAngle += (controls.steer * maxBarAngle - state.steerAngle) * gainPerStep(fast ? 1 : cfg.response);
@@ -6734,6 +6760,14 @@ function applyPitchControls(state, controls) {
   state.leanModel = false;                                          // the weight-shift wheelie model is retired: the bike uses the plain drive twist + direct pitch nudges again
   const cmd = clamp((controls.bodyLean || 0) + (controls.pitchUp ? 1 : 0) - (controls.pitchDown ? 1 : 0), -1, 1);   // the rider's weight shift: stick back / wheelie key = back, stick forward / nose key = forward
   state.leanBack += (cmd - state.leanBack) * gainPerStep(LEAN.response);   // purely visual (on the ground and in the air): tilts and shifts the rider figure; the bike's physics ignore it
+  let up = 0;
+  state.frontUp += ((state.wheelie > 0.05 && state.rearGround && !state.frontGround ? 1 : 0) - state.frontUp) * gainPerStep(0.12);
+  if (state === player.state && controls.bodyLean > 0 && state.rearGround) {        // stick back on the gas: the front comes up a little
+    const W = LEAN_WHEELIE, mph = Math.hypot(state.vel.x, state.vel.z) * MPH_PER_UNIT;
+    up = W.angle * smoothstep01((controls.bodyLean - W.stick[0]) / (W.stick[1] - W.stick[0])) * (1 - (W.steer + (W.steerUp - W.steer) * state.frontUp) * Math.abs(controls.steer)) *
+      clamp(state.rearPush / W.push, 0, 1) * (1 - smoothstep01((mph - W.mph[0]) / (W.mph[1] - W.mph[0]))) * (1 - state.slide);
+  }
+  state.wheelie += (up - state.wheelie) * gainPerStep(LEAN_WHEELIE.response);
   if (controls.pitchUp) state.angVel.x -= perStep(0.0085);
   if (controls.pitchDown) state.angVel.x += perStep(0.0085);
   if (!state.grounded && controls.bodyLean) state.angVel.x -= perStep(0.00125 * controls.bodyLean);   // left stick in the air: back tilts the nose up, forward tips it down, gently and in proportion to the stick
@@ -7115,6 +7149,7 @@ function stepRiderInner(rider, controls) {
   if (state.crashed) return null;
   if (rider.bail) return stepBail(rider);
   if (rider.glider.on) return stepGlide(rider, controls);
+  if (rider.tires) controls = CAMP.limpControls(rider, controls);                       // riding on a flat (weapons/tires.js)
 
   // Gravity & air drag (drag grows steeply with speed, so a bike keeps its momentum until it is really flying)
   state.vel.y -= perStep(GRAVITY);
@@ -7175,6 +7210,12 @@ function stepPlayer() {
   if (!heldAct('melee')) player.punchSide = 0; else if (!player.punchSide) player.punchSide = punchSide(player);      // (the side is chosen when you press, and kept until you let go)
   const canPunch = !game.paused && !player.bail;
   stepMelee(player, canPunch && (heldAct('meleeL') || player.punchSide > 0), canPunch && (heldAct('meleeR') || player.punchSide < 0));
+  // a hard point loaded with rockets fires with that hard point's own trigger (left/right front gun, or the rear gun): see weapons/rockets.js
+  if (CAMP.fireRockets) CAMP.fireRockets([
+    !behind && (controls.fire || controls.gun1),
+    !behind && ((player.gunLink && controls.fire) || controls.gun2),
+    behind ? (any || controls.gun3) : controls.gun3,
+  ], behind);
   // looking back: the fire keys work the rear gun instead of the front ones
   if (behind) { stepGun(player, [false, false], player.gunLink); stepRearGun(player, any || controls.gun3); }
   else {
@@ -7307,6 +7348,7 @@ function syncBikeMeshes(rider, euler, forwardSpeed) {
   const drawnBars = state.steerAngle * 0.6 + state.steerInput * STEERING.barDisplay - clamp(state.slipAngle, -0.75, 0.75) * 0.9;      // in a slide the front wheel keeps pointing where the bike is going
   model.frontWheel.hub.rotation.set(0, drawnBars, sideDeflection * 0.8);
   model.frontWheel.spin.rotation.x = state.frontSpin;
+  if (rider.tires) CAMP.drawTires(rider);
   updateSwingarm(model);
 
   // Front fork aligned with steering angle and compression
@@ -8340,6 +8382,7 @@ function respawnAiRider(rider) {
   }
 
   placeRider(rider, spot.x, spot.z, Math.random() * Math.PI * 2);
+  if (rider.tires) CAMP.freshTires(rider);
   rider.ai.respawnTimer = 0;
   rider.ai.stuckSteps = 0;
   rider.ai.replanCooldown = 0;
@@ -8852,7 +8895,7 @@ function getAiControls(rider) {
   else if (ai.hostile) { const pv = Math.hypot(player.state.vel.x, player.state.vel.z); cruise = Math.min(Math.max((58 + ai.speedRoll * 7) / MPH_PER_UNIT, pv * 0.9), 64.5 / MPH_PER_UNIT); if (isFleeing(ai)) cruise = (65.5 + ai.speedRoll * 3) * (rider.catchup || 1) / MPH_PER_UNIT; }   // they top out around 70 mph (more if they have fallen behind)   // fleeing: flat out
   const turnFactor = 1 - Math.min(1, Math.abs(headingError) / 1.2) * style.turnSlowdown;
   const gradeFactor = 1 - Math.min(style.gradeSlowdown, Math.abs(grade));
-  const targetSpeed = cruise * turnFactor * gradeFactor;
+  const targetSpeed = cruise * turnFactor * gradeFactor * (rider.limp || 1);       // (limp: a tire is shot out)
 
   const gas = speed < targetSpeed && !boxed;
   const brake = boxed ? speed > 6 : speed > targetSpeed * style.overspeedBrake + 2;
@@ -8917,17 +8960,17 @@ function spawnShockwave(x, z, speed, maxR, width, delay = 0) {
   const mesh = new THREE.Mesh(geo, fxRingMat.clone()); mesh.frustumCulled = false; mesh.visible = false; scene.add(mesh);
   fxRings.push({ mesh, x, z, r: 0, speed, maxR, width, delay, SEG });
 }
-function spawnFlash(x, y, z) {
+function spawnFlash(x, y, z, size = 1) {
   const m = new THREE.Mesh(fxFlashGeo, fxFlashMat.clone()); m.position.set(x, y, z); m.renderOrder = 8; m.frustumCulled = false; scene.add(m);
-  fxRings.push({ flash: m, age: 0 });
+  fxRings.push({ flash: m, age: 0, size });
 }
 function updateCrashFx(dt) {
   for (let i = fxRings.length - 1; i >= 0; i--) {
     const f = fxRings[i];
     if (f.flash) {                                                                 // the white-hot burst at the moment of impact
-      f.age += dt; const k = f.age / 0.55;
+      f.age += dt; const k = f.age / (0.55 * Math.sqrt(f.size));
       if (k >= 1) { scene.remove(f.flash); f.flash.material.dispose(); fxRings.splice(i, 1); continue; }
-      f.flash.material.uniforms.uSize.value = 4 + 20 * Math.sqrt(k); f.flash.material.uniforms.uAlpha.value = (1 - k) * (1 - k);
+      f.flash.material.uniforms.uSize.value = (4 + 20 * Math.sqrt(k)) * f.size; f.flash.material.uniforms.uAlpha.value = (1 - k) * (1 - k);
       continue;
     }
     if (f.delay > 0) { f.delay -= dt; continue; }
@@ -9183,6 +9226,7 @@ function stepAmmo(rider) {
 }
 function stepRearGun(rider, trigger) {
   const dead = rider.state.crashed;
+  if (rider.gunCal[2] && rider.gunCal[2].rocket) return;                      // the rear hard point is carrying rockets, not a gun
   if (isSemi(rider, 2)) { if (rider.semiRise && rider.semiRise[2]) fireSemi(rider, 2); return; }
   if (!trigger || dead || !rider.gunOn[2]) { rider.gunCharge[2] = Math.min(rider.gunCharge[2], 1); return; }
   rider.gunCharge[2] += GUN.fireRate * FIXED_STEP;
@@ -9295,7 +9339,8 @@ function enemyGunSound(rider, gi = 0) {
 
 function stepGun(rider, triggers, linked) {
   const dead = rider.state.crashed;
-  const semi = [isSemi(rider, 0), isSemi(rider, 1)], auto = [rider.gunOn[0] && !semi[0], rider.gunOn[1] && !semi[1]];
+  const rkt = gi => !!(rider.gunCal[gi] && rider.gunCal[gi].rocket);          // a hard point loaded with rockets fires no bullets (see weapons/rockets.js)
+  const semi = [isSemi(rider, 0), isSemi(rider, 1)], auto = [rider.gunOn[0] && !semi[0] && !rkt(0), rider.gunOn[1] && !semi[1] && !rkt(1)];
   for (let gi = 0; gi < 2; gi++) if (semi[gi] && rider.semiRise && rider.semiRise[gi]) fireSemi(rider, gi);
   if (linked) {
     const held = triggers[0] && !dead && (auto[0] || auto[1]);
@@ -9403,7 +9448,7 @@ function stepBullets() {
     if (tWall < tGround) tGround = tWall;
 
     // riders: closest point of the segment to each bike
-    let tRider = 2, hitRider = null;
+    let tRider = 2, hitRider = null, wheel = -1;
     const segLen2 = dx * dx + dy * dy + dz * dz;
     const owner = b.owner[i];
     const R0 = GUN.hitRadius;
@@ -9415,13 +9460,15 @@ function stepBullets() {
       let t = segLen2 > 0 ? (cx * dx + cy * dy + cz * dz) / segLen2 : 0;
       t = t < 0 ? 0 : t > 1 ? 1 : t;
       const ex = cx - dx * t, ey = cy - dy * t, ez = cz - dz * t;
-      if (ex * ex + ey * ey + ez * ez <= R * R && t < tRider) { tRider = t; hitRider = rider; }
+      if (ex * ex + ey * ey + ez * ez <= R * R && t < tRider) { tRider = t; hitRider = rider; wheel = -1; }
+      if (owner === player && CAMP.tireHit) { const w = CAMP.tireHit(rider, x0, y0, z0, dx, dy, dz); if (w < 2 && w <= tRider) { tRider = w; hitRider = rider; wheel = CAMP.tireHit.w; } }      // your shots can take a tire out
     }
 
     const tThing = CAMP.bulletHit ? CAMP.bulletHit(i, x0, y0, z0, dx, dy, dz, Math.min(tGround, tRider)) : 2;      // trucks, tanks, towers: anything that can be shot to bits
     if (tThing <= 1) removeBullet(i);
     else if (hitRider && tRider <= tGround) {
-      damageRider(hitRider, owner, b.caliber[i].damage, x0 + dx * tRider, y0 + dy * tRider, z0 + dz * tRider);
+      if (wheel >= 0) CAMP.hurtTire(hitRider, wheel, b.caliber[i].damage, x0 + dx * tRider, y0 + dy * tRider, z0 + dz * tRider);
+      else damageRider(hitRider, owner, b.caliber[i].damage, x0 + dx * tRider, y0 + dy * tRider, z0 + dz * tRider);
       removeBullet(i);
     } else if (tGround <= 1) {
       const gx = x0 + dx * tGround, gz = z0 + dz * tGround;
@@ -9564,6 +9611,8 @@ function spawnPuffs(x, y, z, count, kind) {
       up = 1.3 + r3 * 1.6; spread = 1.4; life = 0.45 + r3 * 0.3; size = 0.14; grow = 0.35;
     } else if (kind === 'smoke') {            // faint black exhaust smoke: drifts up, widens and fades
       c = [0.05, 0.05, 0.06]; up = 0.5 + r3 * 0.4; spread = 0.5; life = 1.3 + r3 * 0.7; size = 0.5; grow = 3.6;
+    } else if (kind === 'rsmoke') {           // a rocket's pale trail: it hangs where it was left
+      const g = 0.62 + r3 * 0.16; c = [g, g * 0.97, g * 0.92]; up = 0.1 + r3 * 0.3; spread = 0.5; life = 0.7 + r3 * 0.7; size = 0.42; grow = 3.2;
     } else if (kind === 'bsmoke') {           // the boss's thick black smoke
       c = [0.02, 0.02, 0.02]; up = 1.0 + r3 * 0.8; spread = 1.6; life = 1.8 + r3 * 1.0; size = 1.5; grow = 4.5;
     } else if (kind === 'flame') {
@@ -9582,7 +9631,7 @@ function spawnPuffs(x, y, z, count, kind) {
     puffs.pos[i * 3] = x; puffs.pos[i * 3 + 1] = y; puffs.pos[i * 3 + 2] = z;
     puffs.vel[i * 3] = r1 * spread; puffs.vel[i * 3 + 1] = up; puffs.vel[i * 3 + 2] = r2 * spread;
     puffs.life[i] = puffs.maxLife[i] = life; puffs.size[i] = size; puffs.grow[i] = grow;
-    puffs.alpha[i] = kind === 'smoke' ? 0.38 : kind === 'bsmoke' ? 0.8 : kind === 'plume' ? 0.6 : 1; puffs.buoy[i] = kind === 'smoke' || kind === 'bsmoke' ? 6.0 : kind === 'flame' ? 3.0 : kind === 'fireball' || kind === 'plume' ? 7.0 : 0;     // smoke is weightless
+    puffs.alpha[i] = kind === 'smoke' ? 0.38 : kind === 'rsmoke' ? 0.55 : kind === 'bsmoke' ? 0.8 : kind === 'plume' ? 0.6 : 1; puffs.buoy[i] = kind === 'smoke' || kind === 'bsmoke' || kind === 'rsmoke' ? 6.0 : kind === 'flame' ? 3.0 : kind === 'fireball' || kind === 'plume' ? 7.0 : 0;     // smoke is weightless
     puffs.glow[i] = kind === 'flame' || kind === 'spark' ? 0.4 : kind === 'fireball' ? 0.2 : 0; puffs.cool[i] = kind === 'fireball' ? 1 : kind === 'plume' ? 2 : 0;
     puffs.col[i * 3] = c[0]; puffs.col[i * 3 + 1] = c[1]; puffs.col[i * 3 + 2] = c[2];
   }
@@ -9876,7 +9925,7 @@ let accumulator = 0;
 
 // ---- Mission Bike Setup: a workshop scene of its own, with the bike and the rider standing beside it, updated live as you choose ----
 const workshop = { scene: new THREE.Scene(), cam: new THREE.PerspectiveCamera(36, 1, 0.1, 100), bike: null, rider: null, built: false, jacket: null, logo: null, gun1: true, starting: false };
-const MISSION_LOADOUT = { jacket: loadSetting('jacket2', 'navy'), logo: loadSetting('logo2', 'shield'), gun1: true, gun2: true, gun3: true, bikeColor: 'orange', glider: true };
+const MISSION_LOADOUT = { jacket: loadSetting('jacket2', 'navy'), logo: loadSetting('logo2', 'shield'), gun1: true, gun2: true, gun3: true, rk1: false, rk2: false, rk3: false, bikeColor: 'orange', glider: true };
 const BIKE_COLORS = [
   { id: 'orange', name: 'Orange', hex: 0xff6b35 }, { id: 'red', name: 'Red', hex: 0xd62828 }, { id: 'blue', name: 'Blue', hex: 0x2f80ed }, { id: 'green', name: 'Green', hex: 0x27ae60 },
   { id: 'yellow', name: 'Yellow', hex: 0xf2c94c }, { id: 'white', name: 'White', hex: 0xeeeeee }, { id: 'black', name: 'Black', hex: 0x2a2a2e }, { id: 'purple', name: 'Purple', hex: 0x8e44ad },
@@ -9896,7 +9945,7 @@ function loadProfile(name) {
   profile.progress = parseInt(loadSetting(profileKey(profile.name, 'progress'), '0'), 10) || 0;
   try {
     const l = JSON.parse(loadSetting(profileKey(profile.name, 'loadout'), 'null'));
-    if (l) { if (JACKET_COLORS.some(c => c.id === l.jacket)) MISSION_LOADOUT.jacket = l.jacket; if (l.logo === 'none' || JACKET_LOGOS.some(g => g.id === l.logo)) MISSION_LOADOUT.logo = l.logo; if (BIKE_COLORS.some(c => c.id === l.bikeColor)) MISSION_LOADOUT.bikeColor = l.bikeColor; if (typeof l.gun2 === 'boolean') MISSION_LOADOUT.gun2 = l.gun2; if (typeof l.gun3 === 'boolean') MISSION_LOADOUT.gun3 = l.gun3; if (typeof l.gun1 === 'boolean') MISSION_LOADOUT.gun1 = l.gun1; if (typeof l.glider === 'boolean') MISSION_LOADOUT.glider = l.glider; }
+    if (l) { if (JACKET_COLORS.some(c => c.id === l.jacket)) MISSION_LOADOUT.jacket = l.jacket; if (l.logo === 'none' || JACKET_LOGOS.some(g => g.id === l.logo)) MISSION_LOADOUT.logo = l.logo; if (BIKE_COLORS.some(c => c.id === l.bikeColor)) MISSION_LOADOUT.bikeColor = l.bikeColor; if (typeof l.gun2 === 'boolean') MISSION_LOADOUT.gun2 = l.gun2; if (typeof l.gun3 === 'boolean') MISSION_LOADOUT.gun3 = l.gun3; if (typeof l.gun1 === 'boolean') MISSION_LOADOUT.gun1 = l.gun1; if (typeof l.glider === 'boolean') MISSION_LOADOUT.glider = l.glider; for (const k of ['rk1', 'rk2', 'rk3']) if (typeof l[k] === 'boolean') MISSION_LOADOUT[k] = l[k]; }
   } catch (err) {}
 }
 function saveProfile() {
@@ -10015,15 +10064,18 @@ function applyWorkshopLook() {
   setJacketLogo({ model: workshop.rider }, L.logo);
   setBikeColor(workshop.bike, L.bikeColor);
   drawBikeThumb(BIKE_COLORS.find(c => c.id === L.bikeColor).hex);
-  { const g = missionGunSet(); workshop.bike.gunParts.forEach((parts, gi) => parts.forEach(p => { p.visible = !!g.on[gi]; })); }
+  { const g = missionGunSet(); workshop.bike.gunParts.forEach((parts, gi) => parts.forEach(p => { p.visible = !!g.on[gi] && g.cals[gi] !== 'rocket'; })); }
   document.querySelectorAll('#ms-bikecolors .ms-swatch').forEach(b => b.classList.toggle('sel', b.dataset.id === L.bikeColor));
   document.querySelectorAll('.ms-swatch').forEach(b => b.classList.toggle('sel', b.dataset.id === L.jacket));
   document.querySelectorAll('.ms-logo').forEach(b => b.classList.toggle('sel', b.dataset.id === L.logo));
-  document.getElementById('ms-gun1').checked = L.gun1;
+  const rkOk = !!(CAMP.up && CAMP.up('rockets') > 0), hpAvail = [true, !!profile.mg, !!profile.mg];
+  document.getElementById('ms-gun1').checked = L.gun1 || (rkOk && !!L.rk1);
   [[2, 'Forward'], [3, 'Rear']].forEach(([n, nm]) => { const row = document.getElementById('ms-gun' + n + '-row'), cb = document.getElementById('ms-gun' + n); if (!row || !cb) return;
-    row.classList.toggle('locked', !profile.mg); cb.disabled = !profile.mg; cb.checked = !!profile.mg && L['gun' + n] !== false;
-    document.getElementById('ms-gun' + n + '-text').innerHTML = 'Gun ' + n + ' &mdash; ' + nm + (profile.mg ? ' 9mm Full-Auto' : ' (locked)'); });
-  if (document.getElementById('ms-gun1-text')) document.getElementById('ms-gun1-text').innerHTML = 'Gun 1 &mdash; ' + (profile.mg ? '9mm Full-Auto' : '9mm Semi-Auto');
+    row.classList.toggle('locked', !profile.mg); cb.disabled = !profile.mg; cb.checked = !!profile.mg && (L['gun' + n] !== false || (rkOk && !!L['rk' + n]));
+    document.getElementById('ms-gun' + n + '-text').innerHTML = 'Gun ' + n + ' &mdash; ' + nm + (profile.mg ? (rkOk && L['rk' + n] ? ' Fire and Forget' : ' 9mm Full-Auto') : ' (locked)'); });
+  if (document.getElementById('ms-gun1-text')) document.getElementById('ms-gun1-text').innerHTML = 'Gun 1 &mdash; ' + (rkOk && L.rk1 ? 'Fire and Forget' : (profile.mg ? '9mm Full-Auto' : '9mm Semi-Auto'));
+  [1, 2, 3].forEach(n => { const sel = document.getElementById('ms-w' + n); if (!sel) return; const show = rkOk && hpAvail[n - 1]; sel.hidden = !show; sel.value = L['rk' + n] ? 'rocket' : 'mg'; });
+  if (CAMP.dressPods && workshop.bike) CAMP.dressPods(workshop.bike, [rkOk && L.rk1 && hpAvail[0], rkOk && L.rk2 && hpAvail[1], rkOk && L.rk3 && hpAvail[2]]);
   { const row = document.getElementById('ms-glider-row'), cb = document.getElementById('ms-glider');       // the hang glider: locked until you have finished the first mission
     row.classList.toggle('locked', !profile.glider); cb.disabled = !profile.glider; cb.checked = !!profile.glider && L.glider !== false;
     document.getElementById('ms-glider-text').innerHTML = 'Hang glider &mdash; ' + actionLabel('glider') + (profile.glider ? '' : ' (locked)'); }
@@ -10092,6 +10144,7 @@ function drawBikeThumb(bodyHex = 0xff6b35) {
   document.getElementById('ms-glider').addEventListener('change', e => { MISSION_LOADOUT.glider = e.target.checked; saveProfile(); e.target.blur(); });
   [2, 3].forEach(n => document.getElementById('ms-gun' + n) && document.getElementById('ms-gun' + n).addEventListener('change', e => { MISSION_LOADOUT['gun' + n] = e.target.checked; applyWorkshopLook(); e.target.blur(); }));
   document.getElementById('ms-gun1').addEventListener('change', e => { MISSION_LOADOUT.gun1 = e.target.checked; applyWorkshopLook(); e.target.blur(); });
+  [1, 2, 3].forEach(n => { const sel = document.getElementById('ms-w' + n); if (sel) sel.addEventListener('change', e => { e.stopPropagation(); MISSION_LOADOUT['rk' + n] = e.target.value === 'rocket'; if (MISSION_LOADOUT['rk' + n]) MISSION_LOADOUT['gun' + n] = true; applyWorkshopLook(); e.target.blur(); }); });
   document.getElementById('ms-back').addEventListener('click', e => { e.target.blur(); closeWorkshop(); });
   document.getElementById('ms-start').addEventListener('click', e => { e.target.blur(); startMissionFromWorkshop(); });
   // Enter starts the mission once the green button is live: the first Enter in the name box just commits a new name (and leaves the box),

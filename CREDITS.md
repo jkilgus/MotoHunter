@@ -31,6 +31,7 @@ Work by other people that is used in Moto Hunter. The game's own code is covered
 | `textures/surfaces.jpg`, `textures/surfaces_normal.jpg` (picture 16) | Forest Leaves 03 | Rob Tuytel, Dimitrios Savva, Poly Haven | CC0 | https://polyhaven.com/a/forest_leaves_03 | made 512 pixels wide, shading (AO) baked into the color, bumps saved as grey slopes, all 18 packed into one picture |
 | `textures/surfaces.jpg`, `textures/surfaces_normal.jpg` (picture 17) | Hessian 230 | colormass, Rico Cilliers, Poly Haven | CC0 | https://polyhaven.com/a/hessian_230 | made 512 pixels wide, shading (AO) baked into the color, bumps saved as grey slopes, all 18 packed into one picture |
 | `textures/surfaces.jpg`, `textures/surfaces_normal.jpg` (picture 18) | Snow 02 | Rob Tuytel, Poly Haven | CC0 | https://polyhaven.com/a/snow_02 | made 512 pixels wide, shading (AO) baked into the color, bumps saved as grey slopes, all 18 packed into one picture |
+| `textures/boughs.webp` | Fir Tree 01 (the twig pictures) | Rob Tuytel, Rico Cilliers, Poly Haven | CC0 | https://polyhaven.com/a/fir_tree_01 | twigs cut out and painted together into four boughs (`tools/trees/boughs.py`) |
 
 ## Radio voices
 
