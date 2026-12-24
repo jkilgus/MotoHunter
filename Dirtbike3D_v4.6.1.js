@@ -168,7 +168,8 @@ const TERRAIN_LOD = {
   levels: 9,          // each level doubles the cell size: 4, 8, 16 ... 1024 -> reaches +-65,536 units
   morphBand: 0.3,     // outer 30% of each grid glides into the next coarser grid
   hiddenDrop: 2500,   // coarse grids sink this far under finer ones (must beat the biggest height gap)
-  trailFadeCell: 10,  // dirt-trail color fades once cells are wider than the ~10 unit trail
+  trailFadeCell: 10,  // a map's thin painted markings fade once cells are wider than this
+  dirtFadeCell: 40,   // the dirt trails (~10 units wide, drawn per pixel) fade once cells are wider than this
 };
 
 // --- Phones and tablets
@@ -1456,11 +1457,13 @@ function shadeSnow(x, z) {
 }
 
 // Returns a shared temp color for the given world position and terrain height.
-// trailScale (0..1) fades the dirt trail on coarse grids, where the trail is narrower than a cell.
-function getTerrainColor(height, x, z, trailScale = 1, palette = currentLevel.palette) {
+// trailScale (0..1) fades a map's own thin markings on coarse grids, where they are narrower than a cell.
+// dirt (0..1) mixes in the colour of the dirt trail. Whether a spot IS on the trail is decided per pixel by the ground
+// shader (see applyGroundDetail): decided per vertex, a trail on a hillside had zigzag edges as wide as a grid cell.
+function getTerrainColor(height, x, z, trailScale = 1, palette = currentLevel.palette, dirt = 0) {
   const c = TERRAIN_COLORS, p = palette;
   tempColor.copy(c.grassLow).lerp(c.grassHigh, Math.min(1, Math.max(0, (height - p.grassFrom) / p.grassRange)));
-  if (getTrailValue(x, z) < TRAIL_THRESHOLD && height < p.trailMaxH) tempColor.lerp(c.dirt, 0.75 * trailScale);
+  if (dirt > 0 && height < p.trailMaxH) tempColor.lerp(c.dirt, 0.75 * dirt);
   if (height > p.rockStart) tempColor.lerp(c.rock, Math.min(1, (height - p.rockStart) / p.rockRange));
   if (height > p.snowStart) {
     tempColor.lerp(c.snow, Math.min(0.92, (height - p.snowStart) / p.snowRange));
@@ -1508,7 +1511,8 @@ function createTerrainLevel(index, cell) {
   const half = N / 2;
   const count = V * V;
   const hasCoarser = index < cfg.levels - 1;
-  const trailScale = Math.min(1, cfg.trailFadeCell / cell);
+  const trailScale = Math.min(1, cfg.trailFadeCell / cell), dirtScale = Math.min(1, cfg.dirtFadeCell / cell);
+  const dirtNear = TRAIL_THRESHOLD + 0.05 * cell;   // a vertex with a trail value above this has no trail in any triangle it touches
   const halfSize = half * cell;                 // world half-width of this grid
   const bandSize = halfSize * cfg.morphBand;    // width of the morph band / hidden-drop band
 
@@ -1516,6 +1520,7 @@ function createTerrainLevel(index, cell) {
   const positions = new Float32Array(count * 3);
   const normals = new Float32Array(count * 3);
   const colors = new Float32Array(count * 3);
+  const dirts = new Float32Array(count * 3);       // what the dirt trail adds to the color here (the shader adds it on the trail only)
   for (let iz = 0; iz < V; iz++) {
     for (let ix = 0; ix < V; ix++) {
       const i = (iz * V + ix) * 3;
@@ -1547,9 +1552,12 @@ function createTerrainLevel(index, cell) {
   positionAttr.setUsage(THREE.DynamicDrawUsage);
   normalAttr.setUsage(THREE.DynamicDrawUsage);
   colorAttr.setUsage(THREE.DynamicDrawUsage);
+  const dirtAttr = new THREE.BufferAttribute(dirts, 3);
+  dirtAttr.setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute('position', positionAttr);
   geo.setAttribute('normal', normalAttr);
   geo.setAttribute('color', colorAttr);
+  geo.setAttribute('dirt', dirtAttr);
   geo.setIndex(new THREE.BufferAttribute(indices, 1));
 
   // One material per level so the debug view (L key) can tint each ring
@@ -1590,6 +1598,7 @@ function createTerrainLevel(index, cell) {
   const raw = new Float32Array(count);
   const tmpRaw = new Float32Array(count);
   const tmpColor = new Float32Array(count * 3);
+  const tmpDirt = new Float32Array(count * 3);
   let initialized = false;
   let baseIx = 0;   // world cell index of vertex (0, 0)
   let baseIz = 0;
@@ -1641,6 +1650,9 @@ function createTerrainLevel(index, cell) {
             tmpColor[dst * 3] = colors[src * 3];
             tmpColor[dst * 3 + 1] = colors[src * 3 + 1];
             tmpColor[dst * 3 + 2] = colors[src * 3 + 2];
+            tmpDirt[dst * 3] = dirts[src * 3];
+            tmpDirt[dst * 3 + 1] = dirts[src * 3 + 1];
+            tmpDirt[dst * 3 + 2] = dirts[src * 3 + 2];
           } else {
             // Newly exposed edge: sample the real terrain
             const wx = (newBaseIx + ix) * cell;
@@ -1651,11 +1663,17 @@ function createTerrainLevel(index, cell) {
             tmpColor[dst * 3] = col.r;
             tmpColor[dst * 3 + 1] = col.g;
             tmpColor[dst * 3 + 2] = col.b;
+            const near = getTrailValue(wx, wz) < dirtNear;
+            if (near) getTerrainColor(h, wx, wz, trailScale, undefined, dirtScale);   // again with dirt (col is the same scratch color)
+            tmpDirt[dst * 3] = near ? col.r - tmpColor[dst * 3] : 0;
+            tmpDirt[dst * 3 + 1] = near ? col.g - tmpColor[dst * 3 + 1] : 0;
+            tmpDirt[dst * 3 + 2] = near ? col.b - tmpColor[dst * 3 + 2] : 0;
           }
         }
       }
       raw.set(tmpRaw);
       colors.set(tmpColor);
+      dirts.set(tmpDirt);
 
       baseIx = newBaseIx;
       baseIz = newBaseIz;
@@ -1682,6 +1700,7 @@ function createTerrainLevel(index, cell) {
       }
       normalAttr.needsUpdate = true;
       colorAttr.needsUpdate = true;
+      dirtAttr.needsUpdate = true;
       return true;
     },
 
@@ -1894,13 +1913,20 @@ function applyGroundDetail(material) {
     for (const name of ['uTime', 'uCover', 'uSoftness', 'uCloudScale', 'uWind', 'uCloudH', 'uShadowDir', 'uShadowAmt']) shader.uniforms[name] = skyUniforms[name];
     for (const name in hillUniforms) shader.uniforms[name] = hillUniforms[name];
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vDetailPos;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDetailPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <common>', '#include <common>\nattribute vec3 dirt;\nvarying vec3 vDirt;\nvarying vec3 vDetailPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDirt = dirt;\nvDetailPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vDetailPos;\nuniform sampler2D uDetailTex;\nuniform float uDetailStrength;\nuniform float uGrit;\nuniform vec2 uShadowDir;\nuniform float uShadowAmt;\n' + HILL_GLSL + GRIT_GLSL + CLOUD_GLSL)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vDirt;\nvarying vec3 vDetailPos;\nuniform sampler2D uDetailTex;\nuniform float uDetailStrength;\nuniform float uGrit;\nuniform vec2 uShadowDir;\nuniform float uShadowAmt;\nvec3 gSmoothN;\n' + HILL_GLSL + GRIT_GLSL + CLOUD_GLSL)
       .replace('#include <color_fragment>', `#include <color_fragment>
       float fwp = length(fwidth(vDetailPos.xz));
       gHillShade = hillShadow(vDetailPos);
+      {
+        // The winding dirt trail: the same curve as getTrailValue(), so the paint is where the grip is. The noise roughens its edge.
+        vec2 tp = vDetailPos.xz;
+        float tv = abs(sin(tp.x * 0.015 + cos(tp.y * 0.015) * 2.0)), tw = max(0.022, fwidth(tv));
+        float rough = (texture2D(uDetailTex, tp / 26.0).g - 0.5) * 0.045;
+        diffuseColor.rgb += vDirt * (1.0 - smoothstep(-tw, tw, tv - ${TRAIL_THRESHOLD.toFixed(3)} + rough)) * min(1.0, 2.0 * ${TRAIL_THRESHOLD.toFixed(3)} / tw);
+      }
       {
         vec2 wp = vDetailPos.xz;
         float dCam = distance(wp, cameraPosition.xz);
@@ -1949,6 +1975,7 @@ function applyGroundDetail(material) {
         }
       }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      gSmoothN = normal;
       if (uGrit > 0.5) {
         float gFwp = length(fwidth(vDetailPos.xz));
         float gFade = 1.0 - smoothstep(60.0, 260.0, distance(vDetailPos.xz, cameraPosition.xz));
@@ -1963,7 +1990,12 @@ function applyGroundDetail(material) {
           vec3 gn = abs(det) * normal - grad;
           if (dot(gn, gn) > 1e-14 && dot(gn, normal) > 0.0) normal = normalize(gn);   // never let a degenerate edge pixel turn black
         }
-      }`);
+      }
+      gSmoothN = normalize(mix(gSmoothN, normal, 0.3));`)
+      // A headlight skims the ground: at that angle full bumps are either pure white or pure black. It sees them at a third of their depth.
+      .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin
+        .replace('#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )', 'geometry.normal = gSmoothN;\n#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )')
+        .replace('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )', 'geometry.normal = normal;\n#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )'));
   };
 }
 
@@ -2619,7 +2651,7 @@ function buildBike(palette) {
 
   const matBody = new THREE.MeshStandardMaterial({ color: palette.bike, roughness: 0.35 });
   const matDark = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.6 });
-  const matMetal = new THREE.MeshStandardMaterial({ color: 0xaaaaaa, metalness: 0.7, roughness: 0.3, envMap: envRT.texture, envMapIntensity: 0.9 });
+  const matMetal = new THREE.MeshStandardMaterial({ color: 0x9a9ca0, metalness: 0.75, roughness: 0.42, envMap: envRT.texture, envMapIntensity: 0.6 });
   const matKnob = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.95 });
   const matJersey = new THREE.MeshStandardMaterial({ color: palette.jersey, roughness: 0.7 });
   const matPants = new THREE.MeshStandardMaterial({ color: palette.pants, roughness: 0.8 });
@@ -2746,7 +2778,7 @@ function buildBike(palette) {
   const rearWheel = createWheel(true);
 
   // Rear swingarm: two aluminium arms from a pivot low on the frame to the rear axle (re-aimed every frame as the wheel moves, see updateSwingarm)
-  const matAlu = new THREE.MeshStandardMaterial({ color: 0xb9bec7, metalness: 0.65, roughness: 0.35, envMap: envRT.texture, envMapIntensity: 0.9 });
+  const matAlu = new THREE.MeshStandardMaterial({ color: 0x8b9098, metalness: 0.5, roughness: 0.68, envMap: envRT.texture, envMapIntensity: 0.55 });   // brushed, not polished: bright sky must not turn it pure white
   const swingArms = [-1, 1].map(side => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.11, 1), matAlu);
     m.castShadow = true; group.add(m);
@@ -2870,7 +2902,7 @@ function buildBike(palette) {
       varying vec3 vN; varying vec3 vV; varying float vAlong;
       void main() {
         float f = abs(dot(normalize(vN), normalize(vV)));          // bright in the middle, soft at the edges
-        float a = (0.3 + 0.7 * pow(f, 1.2)) * (1.0 - vAlong) * (1.0 - vAlong) * smoothstep(0.0, 0.05, vAlong) * uIntensity;
+        float a = pow(f, 2.0) * (1.0 - vAlong) * (1.0 - vAlong) * smoothstep(0.0, 0.05, vAlong) * uIntensity;   // nothing at the rim, so no hard outline
         gl_FragColor = vec4(uColor, a);
       }`
   });
@@ -5086,7 +5118,7 @@ function makeBarkMaterial(finer = 1) {
     uniforms: { uI: roadLight, uColor: { value: new THREE.Color(1.0, 0.62, 0.18) } },
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     vertexShader: 'varying vec3 vN; varying vec3 vV; varying float vA; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vA = clamp(-position.y / ' + H.toFixed(1) + ', 0.0, 1.0); gl_Position = projectionMatrix * mv; }',
-    fragmentShader: 'uniform vec3 uColor; uniform float uI; varying vec3 vN; varying vec3 vV; varying float vA; void main() { float f = abs(dot(normalize(vN), normalize(vV))); float a = (0.12 + 0.5 * pow(f, 1.4)) * (1.0 - vA * 0.8) * smoothstep(0.0, 0.06, vA) * uI * 1.3; gl_FragColor = vec4(uColor, a); }'
+    fragmentShader: 'uniform vec3 uColor; uniform float uI; varying vec3 vN; varying vec3 vV; varying float vA; void main() { float f = abs(dot(normalize(vN), normalize(vV))); float a = 0.62 * pow(f, 2.4) * pow(1.0 - vA, 1.3) * smoothstep(0.0, 0.06, vA) * uI; gl_FragColor = vec4(uColor, a); }'
   });
   const coneGeo = new THREE.ConeGeometry(LR, H, 28, 1, true); coneGeo.translate(0, -H / 2, 0);
   const poolMat = new THREE.ShaderMaterial({
@@ -8423,18 +8455,44 @@ function getAiControls(rider) {
 
 // ---- The Commander shot down while gliding: he falls, crashes in fire and shockwaves, and only then does the mission end ----
 const fxRings = [];                                   // expanding shockwave rings that hug the ground (visual only)
-const fxRingMat = new THREE.MeshBasicMaterial({ color: 0xffb25a, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
-const fxFlashMat = new THREE.MeshBasicMaterial({ color: 0xfff0c0, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+const fxRingMat = new THREE.MeshBasicMaterial({ color: 0xffb25a, vertexColors: true, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+// Across the ring, from the inside out: [distance from the crest in ring widths, brightness]. It is black (adds nothing) at both rims, so it has no hard outline.
+const FX_RING_ROWS = [[-2.4, 0], [-0.9, 0.3], [0, 1], [0.5, 0]];
+// The burst: a glow that always faces the camera, white-hot in the middle and gone at the rim. It is drawn a radius closer to the camera, so the ground doesn't cut it off in a line.
+const fxFlashMat = new THREE.ShaderMaterial({
+  uniforms: { uSize: { value: 1 }, uAlpha: { value: 0.9 } },
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: `
+    uniform float uSize; varying vec2 vP;
+    void main() {
+      vP = position.xy;
+      vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+      mv.xy += position.xy * uSize;
+      gl_Position = projectionMatrix * mv;
+      vec4 near = projectionMatrix * vec4(mv.xy, min(mv.z + uSize, -0.2), 1.0);
+      gl_Position.z = near.z / near.w * gl_Position.w;
+    }`,
+  fragmentShader: `
+    uniform float uAlpha; varying vec2 vP;
+    void main() {
+      float g = max(0.0, 1.0 - length(vP));
+      vec3 col = mix(vec3(1.0, 0.45, 0.12), vec3(1.0, 0.95, 0.8), smoothstep(0.3, 0.9, g));
+      gl_FragColor = vec4(col, uAlpha * g * g);
+    }`,
+});
+const fxFlashGeo = new THREE.PlaneGeometry(2, 2);
 function spawnShockwave(x, z, speed, maxR, width, delay = 0) {
-  const SEG = 72, geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((SEG + 1) * 2 * 3), 3));
-  const idx = []; for (let i = 0; i < SEG; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  const SEG = 96, E = FX_RING_ROWS.length, geo = new THREE.BufferGeometry(), col = new Float32Array((SEG + 1) * E * 3);
+  for (let i = 0; i < col.length; i++) col[i] = FX_RING_ROWS[Math.floor(i / 3) % E][1];
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(col.length), 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const idx = []; for (let i = 0; i < SEG; i++) for (let e = 0; e < E - 1; e++) { const a = i * E + e; idx.push(a, a + 1, a + E, a + 1, a + E + 1, a + E); }
   geo.setIndex(idx);
   const mesh = new THREE.Mesh(geo, fxRingMat.clone()); mesh.frustumCulled = false; mesh.visible = false; scene.add(mesh);
   fxRings.push({ mesh, x, z, r: 0, speed, maxR, width, delay, SEG });
 }
 function spawnFlash(x, y, z) {
-  const m = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), fxFlashMat.clone()); m.position.set(x, y, z); m.frustumCulled = false; scene.add(m);
+  const m = new THREE.Mesh(fxFlashGeo, fxFlashMat.clone()); m.position.set(x, y, z); m.renderOrder = 8; m.frustumCulled = false; scene.add(m);
   fxRings.push({ flash: m, age: 0 });
 }
 function updateCrashFx(dt) {
@@ -8442,20 +8500,20 @@ function updateCrashFx(dt) {
     const f = fxRings[i];
     if (f.flash) {                                                                 // the white-hot burst at the moment of impact
       f.age += dt; const k = f.age / 0.55;
-      if (k >= 1) { scene.remove(f.flash); f.flash.geometry.dispose(); f.flash.material.dispose(); fxRings.splice(i, 1); continue; }
-      f.flash.scale.setScalar(2 + 22 * Math.sqrt(k)); f.flash.material.opacity = 0.9 * (1 - k) * (1 - k);
+      if (k >= 1) { scene.remove(f.flash); f.flash.material.dispose(); fxRings.splice(i, 1); continue; }
+      f.flash.material.uniforms.uSize.value = 4 + 26 * Math.sqrt(k); f.flash.material.uniforms.uAlpha.value = (1 - k) * (1 - k);
       continue;
     }
     if (f.delay > 0) { f.delay -= dt; continue; }
     f.r += f.speed * dt;
     const k = f.r / f.maxR;
     if (k >= 1) { scene.remove(f.mesh); f.mesh.geometry.dispose(); f.mesh.material.dispose(); fxRings.splice(i, 1); continue; }
-    f.mesh.visible = true; f.mesh.material.opacity = 0.85 * (1 - k) * Math.min(1, k * 8 + 0.3);
-    const pos = f.mesh.geometry.attributes.position.array, w = f.width * (0.6 + k);
+    f.mesh.visible = true; f.mesh.material.opacity = 0.45 * (1 - k) * Math.min(1, k * 8 + 0.3);
+    const pos = f.mesh.geometry.attributes.position.array, w = f.width * (0.6 + k), E = FX_RING_ROWS.length;
     for (let j = 0; j <= f.SEG; j++) {
       const a = j / f.SEG * Math.PI * 2, c = Math.cos(a), sn = Math.sin(a);
-      for (let e = 0; e < 2; e++) {
-        const r = f.r + e * w, x = f.x + c * r, z = f.z + sn * r, o = (j * 2 + e) * 3;
+      for (let e = 0; e < E; e++) {
+        const r = Math.max(0, f.r + FX_RING_ROWS[e][0] * w), x = f.x + c * r, z = f.z + sn * r, o = (j * E + e) * 3;
         pos[o] = x; pos[o + 1] = getTerrainHeight(x, z) + 0.7; pos[o + 2] = z;
       }
     }
@@ -9023,33 +9081,34 @@ function updateShaftBuffers() {
 
 // ---- Visuals: dirt puffs and sparks (cosmetic only) ----------------------------------------------
 const MAX_PUFFS = 1000;
-const puffs = { alpha: new Float32Array(1000).fill(1), buoy: new Float32Array(1000), n: 0, pos: new Float32Array(MAX_PUFFS * 3), vel: new Float32Array(MAX_PUFFS * 3), life: new Float32Array(MAX_PUFFS), maxLife: new Float32Array(MAX_PUFFS), size: new Float32Array(MAX_PUFFS), grow: new Float32Array(MAX_PUFFS), col: new Float32Array(MAX_PUFFS * 3), next: 0 };
+const puffs = { alpha: new Float32Array(1000).fill(1), buoy: new Float32Array(1000), glow: new Float32Array(1000), n: 0, pos: new Float32Array(MAX_PUFFS * 3), vel: new Float32Array(MAX_PUFFS * 3), life: new Float32Array(MAX_PUFFS), maxLife: new Float32Array(MAX_PUFFS), size: new Float32Array(MAX_PUFFS), grow: new Float32Array(MAX_PUFFS), col: new Float32Array(MAX_PUFFS * 3), next: 0 };
 const puffGeo = new THREE.BufferGeometry();
 const puffPosAttr = new THREE.BufferAttribute(new Float32Array(MAX_PUFFS * 3), 3); puffPosAttr.setUsage(THREE.DynamicDrawUsage);
 const puffColAttr = new THREE.BufferAttribute(new Float32Array(MAX_PUFFS * 4), 4); puffColAttr.setUsage(THREE.DynamicDrawUsage);
-const puffSizeAttr = new THREE.BufferAttribute(new Float32Array(MAX_PUFFS), 1); puffSizeAttr.setUsage(THREE.DynamicDrawUsage);
+const puffSizeAttr = new THREE.BufferAttribute(new Float32Array(MAX_PUFFS * 2), 2); puffSizeAttr.setUsage(THREE.DynamicDrawUsage);
 puffGeo.setAttribute('position', puffPosAttr);
 puffGeo.setAttribute('pcol', puffColAttr);
 puffGeo.setAttribute('psize', puffSizeAttr);
 puffGeo.setDrawRange(0, 0);
 const puffMat = new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false,
+  transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,   // smoke covers what is behind it, fire adds light to it (psize.y = how much)
   uniforms: { uPx: { value: 600 } },
   vertexShader: `
-    attribute vec4 pcol; attribute float psize; uniform float uPx;
-    varying vec4 vCol;
+    attribute vec4 pcol; attribute vec2 psize; uniform float uPx;
+    varying vec4 vCol; varying float vGlow;
     void main() {
       vec4 mv = modelViewMatrix * vec4(position, 1.0);
-      vCol = pcol;
-      gl_PointSize = max(2.0, psize * uPx / max(0.1, -mv.z));
+      vCol = pcol; vGlow = psize.y;
+      gl_PointSize = max(2.0, psize.x * uPx / max(0.1, -mv.z));
       gl_Position = projectionMatrix * mv;
     }`,
   fragmentShader: `
-    varying vec4 vCol;
+    varying vec4 vCol; varying float vGlow;
     void main() {
       float d = length(gl_PointCoord - 0.5) * 2.0;
       if (d > 1.0) discard;
-      gl_FragColor = vec4(vCol.rgb, vCol.a * (1.0 - d * d));
+      float a = min(1.0, vCol.a * (1.0 - d * d) * (1.25 - d * d));   // soft all the way to the rim
+      gl_FragColor = vec4(vCol.rgb * a, a * (1.0 - vGlow));
     }`,
 });
 const puffPoints = new THREE.Points(puffGeo, puffMat);
@@ -9057,7 +9116,7 @@ puffPoints.frustumCulled = false;
 puffPoints.renderOrder = 7;
 scene.add(puffPoints);
 
-// kinds: 'dirt' (a few inches across), 'spark' (bullet strikes a bike), 'blast' (bike destroyed)
+// kinds: 'dirt' (a few inches across), 'spark' (bullet strikes a bike), 'blast' (bike destroyed), 'fireball' (the rolling fire of a big explosion)
 function spawnPuffs(x, y, z, count, kind) {
   for (let k = 0; k < count; k++) {
     const i = puffs.next; puffs.next = (puffs.next + 1) % MAX_PUFFS; puffs.n = Math.min(MAX_PUFFS, puffs.n + 1);
@@ -9073,6 +9132,8 @@ function spawnPuffs(x, y, z, count, kind) {
       c = [0.02, 0.02, 0.02]; up = 1.0 + r3 * 0.8; spread = 1.6; life = 1.8 + r3 * 1.0; size = 1.5; grow = 4.5;
     } else if (kind === 'flame') {
       c = [1.0, 0.4 + r3 * 0.4, 0.08]; up = 0.6 + r3; spread = 1.4; life = 0.2 + r3 * 0.25; size = 1.3; grow = 1.2;
+    } else if (kind === 'fireball') {         // starts white-hot, cools to red while it rises (see updatePuffs)
+      c = [1.0, 0.5 + r3 * 0.3, 0.12]; up = 1 + r3 * 9; spread = 24; life = 0.45 + r3 * 0.6; size = 2.6; grow = 2.2;
     } else if (kind === 'spark') {
       c = [1.0, 0.7 + r3 * 0.2, 0.25];
       up = 1.5 + r3 * 2.5; spread = 4; life = 0.25 + r3 * 0.2; size = 0.12; grow = 0;
@@ -9083,7 +9144,8 @@ function spawnPuffs(x, y, z, count, kind) {
     puffs.pos[i * 3] = x; puffs.pos[i * 3 + 1] = y; puffs.pos[i * 3 + 2] = z;
     puffs.vel[i * 3] = r1 * spread; puffs.vel[i * 3 + 1] = up; puffs.vel[i * 3 + 2] = r2 * spread;
     puffs.life[i] = puffs.maxLife[i] = life; puffs.size[i] = size; puffs.grow[i] = grow;
-    puffs.alpha[i] = kind === 'smoke' ? 0.38 : kind === 'bsmoke' ? 0.8 : 1; puffs.buoy[i] = kind === 'smoke' || kind === 'bsmoke' ? 6.0 : kind === 'flame' ? 3.0 : 0;     // smoke is weightless
+    puffs.alpha[i] = kind === 'smoke' ? 0.38 : kind === 'bsmoke' ? 0.8 : 1; puffs.buoy[i] = kind === 'smoke' || kind === 'bsmoke' ? 6.0 : kind === 'flame' ? 3.0 : kind === 'fireball' ? 7.0 : 0;     // smoke is weightless
+    puffs.glow[i] = kind === 'flame' || kind === 'spark' ? 0.4 : kind === 'fireball' ? 0.55 : 0;
     puffs.col[i * 3] = c[0]; puffs.col[i * 3 + 1] = c[1]; puffs.col[i * 3 + 2] = c[2];
   }
 }
@@ -9100,8 +9162,9 @@ function updatePuffs(dt) {
     puffs.pos[i * 3] += puffs.vel[i * 3] * dt; puffs.pos[i * 3 + 1] += puffs.vel[i * 3 + 1] * dt; puffs.pos[i * 3 + 2] += puffs.vel[i * 3 + 2] * dt;
     puffPosAttr.array[n * 3] = puffs.pos[i * 3]; puffPosAttr.array[n * 3 + 1] = puffs.pos[i * 3 + 1]; puffPosAttr.array[n * 3 + 2] = puffs.pos[i * 3 + 2];
     puffColAttr.array[n * 4] = puffs.col[i * 3]; puffColAttr.array[n * 4 + 1] = puffs.col[i * 3 + 1]; puffColAttr.array[n * 4 + 2] = puffs.col[i * 3 + 2];
+    if (puffs.glow[i] > 0.5) { puffColAttr.array[n * 4 + 1] *= 1.05 - 0.85 * k; puffColAttr.array[n * 4 + 2] *= Math.max(0, 1.6 - 3 * k); }   // the fireball cools
     puffColAttr.array[n * 4 + 3] = 0.8 * puffs.alpha[i] * (1 - k);
-    puffSizeAttr.array[n] = puffs.size[i] * (1 + puffs.grow[i] * k);
+    puffSizeAttr.array[n * 2 + 1] = puffs.glow[i]; puffSizeAttr.array[n * 2] = puffs.size[i] * (1 + puffs.grow[i] * k);
     n++;
   }
   puffGeo.setDrawRange(0, n);
